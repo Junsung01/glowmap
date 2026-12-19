@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Glowmap</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand-group">
+        <h1 class="brand-title">Glowmap</h1>
+        <span id="mode-badge" class="mode-badge" data-mode="loading">
+          장면 모드 확인 중...
+        </span>
+      </div>
+
+      <div class="hud" aria-label="게임 현황">
+        <div class="hud-card">
+          <span class="hud-label">문제</span>
+          <strong id="hud-question" class="hud-value">1 / 5</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">남은 기회</span>
+          <strong id="hud-tries" class="hud-value">5 / 5</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">이번 문제 최고 점수</span>
+          <strong id="hud-best" class="hud-value">0</strong>
+        </div>
+        <div class="hud-card hud-card-accent">
+          <span class="hud-label">총점</span>
+          <strong id="hud-total" class="hud-value">0</strong>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="panel scene-panel" aria-label="장면 보기">
+        <div class="scene-stage">
+          <div id="scene-container" class="scene-container"></div>
+          <div id="scene-loading" class="scene-loading" hidden>
+            <div class="spinner" aria-hidden="true"></div>
+            <span>장면을 불러오는 중...</span>
+          </div>
+        </div>
+
+        <div id="reveal-banner" class="reveal-banner" hidden>
+          <div class="reveal-info">
+            <div class="reveal-eyebrow">정답 공개</div>
+            <div id="reveal-title" class="reveal-title"></div>
+            <div id="reveal-meta" class="reveal-meta"></div>
+          </div>
+          <button id="next-btn" type="button" class="btn-primary">
+            다음 문제
+          </button>
+        </div>
+
+        <div class="guess-panel">
+          <div class="guess-panel-header">
+            <h2>이번 문제 추측 기록</h2>
+            <span class="guess-rule">기회 5회 · 25km 이내 즉시 정답</span>
+          </div>
+          <div id="continent-hint" class="continent-hint is-pending" role="status" aria-live="polite">
+            2번 추측 후 대륙 힌트가 공개됩니다.
+          </div>
+          <p id="guess-empty" class="guess-empty">
+            오른쪽 세계 지도에서 이곳이 어디인지 클릭해 보세요.
+          </p>
+          <ul id="guess-list" class="guess-list"></ul>
+        </div>
+      </section>
+
+      <section class="panel map-panel" aria-label="세계 지도">
+        <div class="map-toolbar">
+          <span id="map-hint" class="map-hint">세계 지도를 준비하는 중...</span>
+          <div class="color-legend" aria-label="거리별 색상 범례">
+            <span>3000km+</span>
+            <span class="legend-bar" aria-hidden="true"></span>
+            <span>가까움</span>
+          </div>
+        </div>
+        <div id="worldmap-container" class="worldmap-container"></div>
+      </section>
+    </main>
+
+    <div
+      id="result-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="result-heading"
+      hidden
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <p class="modal-eyebrow">5문제 완료</p>
+          <h2 id="result-heading">최종 점수</h2>
+          <div class="final-score-line">
+            <span id="result-total-score" class="final-score-num">0</span>
+            <span id="result-max-score" class="final-score-max">/ 25,000</span>
+          </div>
+        </div>
+
+        <div class="result-table-wrap">
+          <table class="result-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>장소</th>
+                <th>최단 거리</th>
+                <th>점수</th>
+              </tr>
+            </thead>
+            <tbody id="result-rows"></tbody>
+          </table>
+        </div>
+
+        <div class="modal-actions">
+          <button id="restart-btn" type="button" class="btn-primary btn-large">
+            다시 하기
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

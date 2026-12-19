@@ -1,0 +1,546 @@
+import { contrastTextColor } from './geo.js';
+
+const WORLD_ATLAS_URL =
+  'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
+
+// Mercator 투영을 위도 -58 ~ 82 부근으로 맞추기 위한 경계 피처
+const MERCATOR_BOUNDS_FEATURE = {
+  type: 'Feature',
+  geometry: {
+    type: 'MultiPoint',
+    coordinates: [
+      [-179.99, -58],
+      [179.99, 82],
+      [0, -58],
+      [0, 82],
+    ],
+  },
+};
+
+function largestPolygonFeature(feature, pathGen) {
+  const geom = feature.geometry;
+  if (!geom || geom.type !== 'MultiPolygon') return feature;
+
+  let bestPoly = null;
+  let bestArea = -1;
+  for (const coords of geom.coordinates) {
+    const candidate = {
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: coords },
+    };
+    const area = pathGen.area(candidate);
+    if (area > bestArea) {
+      bestArea = area;
+      bestPoly = candidate;
+    }
+  }
+  return bestPoly || feature;
+}
+
+function starPath(outerR, innerR) {
+  const pts = [];
+  for (let i = 0; i < 10; i += 1) {
+    const angle = (Math.PI / 5) * i - Math.PI / 2;
+    const r = i % 2 === 0 ? outerR : innerR;
+    pts.push(`${(Math.cos(angle) * r).toFixed(2)},${(Math.sin(angle) * r).toFixed(2)}`);
+  }
+  return `M${pts.join('L')}Z`;
+}
+
+export class WorldMap {
+  /**
+   * @param {HTMLElement} containerEl
+   * @param {{ onGuess: (payload: { lat: number, lng: number, countryId: string | null, countryName: string | null }) => void }} options
+   */
+  constructor(containerEl, { onGuess }) {
+    this.containerEl = containerEl;
+    this.onGuess = onGuess;
+    this.enabled = false;
+
+    this.features = [];
+    this.width = 0;
+    this.height = 0;
+    this.projection = null;
+    this.pathGen = null;
+    this.currentTransform = window.d3 ? window.d3.zoomIdentity : { k: 1, x: 0, y: 0 };
+
+    // 현재 문제 상태
+    this.countryBest = new Map(); // countryId -> { km, color }
+    this.guesses = []; // { lat, lng, km, color, tryNumber, countryId }
+    this.revealed = null; // { answer: { lat, lng }, bestGuess: { lat, lng } | null }
+
+    // 클릭 vs 드래그 판별용
+    this.pointerDownPos = null;
+    this.resizeObserver = null;
+  }
+
+  async init() {
+    const d3 = window.d3;
+    const topojson = window.topojson;
+    if (!d3 || !topojson) {
+      throw new Error('D3 또는 topojson-client 라이브러리를 불러오지 못했습니다.');
+    }
+
+    const world = await d3.json(WORLD_ATLAS_URL);
+    const allCountries = topojson.feature(world, world.objects.countries).features;
+    // 평면 지도(-58..82)에서 남극(ISO 010)은 투영 경계 밖이므로 제외합니다.
+    this.features = allCountries.filter(
+      (f) => String(f.id) !== '010' && f.properties?.name !== 'Antarctica'
+    );
+
+    this._buildDom();
+    this._setupZoom();
+    this._bindClick();
+    this._render();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this._handleResize();
+      });
+      this.resizeObserver.observe(this.containerEl);
+    } else {
+      window.addEventListener('resize', () => this._handleResize());
+    }
+  }
+
+  _buildDom() {
+    const d3 = window.d3;
+    this.containerEl.innerHTML = '';
+
+    this.svg = d3
+      .select(this.containerEl)
+      .append('svg')
+      .attr('class', 'worldmap-svg')
+      .attr('role', 'img')
+      .attr('aria-label', '세계 지도 추측 영역');
+
+    this.oceanRect = this.svg
+      .append('rect')
+      .attr('class', 'ocean-bg')
+      .attr('fill', '#eef3f7');
+
+    this.rootG = this.svg.append('g').attr('class', 'map-root');
+    this.graticuleG = this.rootG
+      .append('g')
+      .attr('class', 'layer-graticule')
+      .attr('pointer-events', 'none');
+    this.countriesG = this.rootG.append('g').attr('class', 'layer-countries');
+    this.labelsG = this.rootG
+      .append('g')
+      .attr('class', 'layer-labels')
+      .attr('pointer-events', 'none');
+    this.revealG = this.rootG
+      .append('g')
+      .attr('class', 'layer-reveal')
+      .attr('pointer-events', 'none');
+    this.markersG = this.rootG
+      .append('g')
+      .attr('class', 'layer-markers')
+      .attr('pointer-events', 'none');
+
+    // 줌 컨트롤 버튼
+    const controls = document.createElement('div');
+    controls.className = 'map-zoom-controls';
+    controls.innerHTML = `
+      <button type="button" class="map-zoom-btn" data-zoom="in" title="확대" aria-label="확대">+</button>
+      <button type="button" class="map-zoom-btn" data-zoom="out" title="축소" aria-label="축소">−</button>
+      <button type="button" class="map-zoom-btn" data-zoom="reset" title="전체 보기" aria-label="전체 보기">↺</button>
+    `;
+    controls.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = e.target.closest('button[data-zoom]');
+      if (!btn || !this.zoomBehavior) return;
+      const action = btn.dataset.zoom;
+      if (action === 'in') {
+        this.svg.transition().duration(200).call(this.zoomBehavior.scaleBy, 1.7);
+      } else if (action === 'out') {
+        this.svg.transition().duration(200).call(this.zoomBehavior.scaleBy, 1 / 1.7);
+      } else if (action === 'reset') {
+        this.svg.transition().duration(220).call(this.zoomBehavior.transform, d3.zoomIdentity);
+      }
+    });
+    this.containerEl.appendChild(controls);
+  }
+
+  _setupZoom() {
+    const d3 = window.d3;
+    this.zoomBehavior = d3
+      .zoom()
+      .scaleExtent([1, 12])
+      .on('zoom', (event) => {
+        this.currentTransform = event.transform;
+        this.rootG.attr('transform', event.transform);
+        this._applyZoomScale();
+      });
+
+    this.svg.call(this.zoomBehavior);
+  }
+
+  _bindClick() {
+    const d3 = window.d3;
+    const svgNode = this.svg.node();
+
+    svgNode.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    svgNode.addEventListener('click', (e) => {
+      if (!this.enabled || !this.projection) return;
+
+      if (this.pointerDownPos) {
+        const moved = Math.hypot(
+          e.clientX - this.pointerDownPos.x,
+          e.clientY - this.pointerDownPos.y
+        );
+        this.pointerDownPos = null;
+        if (moved > 4) return;
+      }
+
+      const [sx, sy] = d3.pointer(e, svgNode);
+      const [px, py] = this.currentTransform.invert([sx, sy]);
+      const coords = this.projection.invert([px, py]);
+      if (!coords || !Number.isFinite(coords[0]) || !Number.isFinite(coords[1])) {
+        return;
+      }
+
+      const [lng, lat] = coords;
+      if (lat < -85 || lat > 85 || lng < -180 || lng > 180) {
+        return;
+      }
+
+      const countryEl = e.target.closest('path.country');
+      let countryId = null;
+      let countryName = null;
+      if (countryEl) {
+        const feat = d3.select(countryEl).datum();
+        if (feat) {
+          countryId = String(feat.id);
+          countryName = feat.properties?.name || null;
+        }
+      }
+
+      this.onGuess({ lat, lng, countryId, countryName });
+    });
+  }
+
+  _handleResize() {
+    const rect = this.containerEl.getBoundingClientRect();
+    const w = Math.floor(rect.width);
+    const h = Math.floor(rect.height);
+    if (w < 10 || h < 10) return;
+    if (w === this.width && h === this.height) return;
+    this._render();
+  }
+
+  _render() {
+    const d3 = window.d3;
+    const rect = this.containerEl.getBoundingClientRect();
+    this.width = Math.max(300, Math.floor(rect.width) || 640);
+    this.height = Math.max(220, Math.floor(rect.height) || 400);
+
+    this.svg.attr('viewBox', `0 0 ${this.width} ${this.height}`);
+    this.oceanRect.attr('width', this.width).attr('height', this.height);
+
+    this.projection = d3
+      .geoMercator()
+      .fitExtent([[0, 0], [this.width, this.height]], MERCATOR_BOUNDS_FEATURE)
+      .clipExtent([[0, 0], [this.width, this.height]]);
+
+    this.pathGen = d3.geoPath(this.projection);
+
+    if (this.zoomBehavior) {
+      this.zoomBehavior.translateExtent([
+        [0, 0],
+        [this.width, this.height],
+      ]);
+    }
+
+    // 매우 연한 경위선 (graticule)
+    const graticule = d3.geoGraticule().step([30, 30])();
+    this.graticuleG
+      .selectAll('path.graticule')
+      .data([graticule])
+      .join('path')
+      .attr('class', 'graticule')
+      .attr('d', this.pathGen)
+      .attr('fill', 'none')
+      .attr('stroke', '#dde6ee');
+
+    // 국가 폴리곤
+    this.countryPaths = this.countriesG
+      .selectAll('path.country')
+      .data(this.features, (d) => String(d.id))
+      .join('path')
+      .attr('class', 'country')
+      .attr('d', this.pathGen)
+      .attr('fill', (d) => {
+        const best = this.countryBest.get(String(d.id));
+        return best ? best.color : '#ffffff';
+      })
+      .attr('stroke', '#9aa5b1');
+
+    // 국가 이름 레이블 (각 국가의 가장 큰 폴리곤 중심에 배치)
+    const labelData = [];
+    for (const f of this.features) {
+      const name = f.properties?.name;
+      if (!name) continue;
+      const mainPoly = largestPolygonFeature(f, this.pathGen);
+      const area = this.pathGen.area(mainPoly);
+      if (!Number.isFinite(area) || area < 8) continue;
+      const centroid = this.pathGen.centroid(mainPoly);
+      if (!centroid || !Number.isFinite(centroid[0]) || !Number.isFinite(centroid[1])) continue;
+      if (centroid[0] < 0 || centroid[0] > this.width || centroid[1] < 0 || centroid[1] > this.height) {
+        continue;
+      }
+      labelData.push({
+        id: String(f.id),
+        name,
+        x: centroid[0],
+        y: centroid[1],
+        area,
+      });
+    }
+
+    // 면적이 큰 국가 우선으로 정렬해 레이블 겹침 방지 시 주요 국가가 우선 표시되도록 합니다.
+    labelData.sort((a, b) => b.area - a.area);
+
+    this.labelTexts = this.labelsG
+      .selectAll('text.country-label')
+      .data(labelData, (d) => d.id)
+      .join('text')
+      .attr('class', 'country-label')
+      .attr('x', (d) => d.x)
+      .attr('y', (d) => d.y)
+      .attr('text-anchor', 'middle')
+      .attr('dominant-baseline', 'central')
+      .text((d) => d.name);
+
+    this._renderMarkers();
+    this._renderReveal();
+    this._applyZoomScale();
+  }
+
+  _applyZoomScale() {
+    const k = this.currentTransform?.k || 1;
+
+    this.graticuleG.selectAll('path.graticule').attr('stroke-width', 0.35 / k);
+
+    if (this.countryPaths) {
+      this.countryPaths.attr('stroke-width', 0.5 / k);
+    }
+
+    if (this.labelTexts) {
+      const screenFontPx = 8.8;
+      const fontSize = screenFontPx / k;
+      const minAreaThreshold = 200;
+      const placed = [];
+
+      this.labelTexts
+        .attr('font-size', `${fontSize}px`)
+        .style('display', (d) => {
+          if (d.area * k * k < minAreaThreshold) return 'none';
+
+          const cx = d.x * k;
+          const cy = d.y * k;
+          const halfW = (d.name.length * screenFontPx * 0.54) / 2 + 4;
+          const halfH = screenFontPx * 0.72;
+          const box = {
+            x1: cx - halfW,
+            x2: cx + halfW,
+            y1: cy - halfH,
+            y2: cy + halfH,
+          };
+
+          for (const other of placed) {
+            if (
+              box.x1 < other.x2 &&
+              box.x2 > other.x1 &&
+              box.y1 < other.y2 &&
+              box.y2 > other.y1
+            ) {
+              return 'none';
+            }
+          }
+
+          placed.push(box);
+          return null;
+        });
+    }
+
+    // 마커 크기/선 두께를 줌에 반비례하게 유지
+    this.markersG.selectAll('g.guess-marker').each(function () {
+      const g = window.d3.select(this);
+      g.select('circle')
+        .attr('r', 8.5 / k)
+        .attr('stroke-width', 1.2 / k);
+      g.select('text').attr('font-size', `${9.5 / k}px`);
+    });
+
+    // 정답 선 및 정답 마커 크기 조정
+    this.revealG
+      .selectAll('line.answer-line')
+      .attr('stroke-width', 2 / k)
+      .attr('stroke-dasharray', `${5 / k} ${4 / k}`);
+
+    this.revealG.selectAll('g.answer-marker').each(function () {
+      const g = window.d3.select(this);
+      const x = +g.attr('data-x');
+      const y = +g.attr('data-y');
+      g.attr('transform', `translate(${x}, ${y}) scale(${1 / k})`);
+    });
+  }
+
+  _renderMarkers() {
+    if (!this.projection) return;
+    const d3 = window.d3;
+    const k = this.currentTransform?.k || 1;
+
+    const projected = this.guesses
+      .map((g) => {
+        const pt = this.projection([g.lng, g.lat]);
+        if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) return null;
+        return { ...g, x: pt[0], y: pt[1] };
+      })
+      .filter(Boolean);
+
+    const groups = this.markersG
+      .selectAll('g.guess-marker')
+      .data(projected, (d) => d.tryNumber)
+      .join((enter) => {
+        const g = enter
+          .append('g')
+          .attr('class', 'guess-marker')
+          .attr('pointer-events', 'none');
+        g.append('circle').attr('pointer-events', 'none');
+        g.append('text')
+          .attr('pointer-events', 'none')
+          .attr('text-anchor', 'middle')
+          .attr('dominant-baseline', 'central')
+          .attr('font-weight', '700');
+        return g;
+      });
+
+    groups.attr('transform', (d) => `translate(${d.x}, ${d.y})`);
+    groups
+      .select('circle')
+      .attr('r', 8.5 / k)
+      .attr('fill', (d) => d.color)
+      .attr('stroke', '#111827')
+      .attr('stroke-width', 1.2 / k);
+
+    groups
+      .select('text')
+      .attr('font-size', `${9.5 / k}px`)
+      .attr('fill', (d) => contrastTextColor(d.color))
+      .text((d) => String(d.tryNumber));
+  }
+
+  _renderReveal() {
+    if (!this.projection) return;
+    this.revealG.selectAll('*').remove();
+    if (!this.revealed) return;
+
+    const k = this.currentTransform?.k || 1;
+    const { answer, bestGuess } = this.revealed;
+    const ansPt = this.projection([answer.lng, answer.lat]);
+    if (!ansPt || !Number.isFinite(ansPt[0]) || !Number.isFinite(ansPt[1])) return;
+
+    if (bestGuess) {
+      const bestPt = this.projection([bestGuess.lng, bestGuess.lat]);
+      if (bestPt && Number.isFinite(bestPt[0]) && Number.isFinite(bestPt[1])) {
+        this.revealG
+          .append('line')
+          .attr('class', 'answer-line')
+          .attr('x1', bestPt[0])
+          .attr('y1', bestPt[1])
+          .attr('x2', ansPt[0])
+          .attr('y2', ansPt[1])
+          .attr('stroke', '#15803d')
+          .attr('stroke-width', 2 / k)
+          .attr('stroke-dasharray', `${5 / k} ${4 / k}`)
+          .attr('stroke-linecap', 'round');
+      }
+    }
+
+    // 눈에 띄는 초록색 별 마커
+    const marker = this.revealG
+      .append('g')
+      .attr('class', 'answer-marker')
+      .attr('data-x', ansPt[0])
+      .attr('data-y', ansPt[1])
+      .attr('transform', `translate(${ansPt[0]}, ${ansPt[1]}) scale(${1 / k})`);
+
+    marker
+      .append('circle')
+      .attr('r', 12)
+      .attr('fill', '#16a34a')
+      .attr('stroke', '#ffffff')
+      .attr('stroke-width', 2);
+
+    marker
+      .append('path')
+      .attr('d', starPath(7, 3.2))
+      .attr('fill', '#ffffff');
+  }
+
+  setEnabled(enabled) {
+    this.enabled = Boolean(enabled);
+    if (this.svg) {
+      this.svg.classed('map-interactive', this.enabled);
+    }
+  }
+
+  /**
+   * 추측 결과를 지도에 반영합니다.
+   * @param {{ lat: number, lng: number, km: number, color: string, tryNumber: number, countryId: string | null }} guess
+   */
+  recordGuess(guess) {
+    this.guesses.push(guess);
+
+    if (guess.countryId != null) {
+      const prev = this.countryBest.get(guess.countryId);
+      if (!prev || guess.km < prev.km) {
+        this.countryBest.set(guess.countryId, { km: guess.km, color: guess.color });
+        if (this.countryPaths) {
+          this.countryPaths
+            .filter((d) => String(d.id) === guess.countryId)
+            .attr('fill', guess.color);
+        }
+      }
+    }
+
+    this._renderMarkers();
+  }
+
+  /**
+   * 문제 종료 후 실제 정답 위치와 최단 추측 사이의 점선을 표시합니다.
+   * @param {{ answer: { lat: number, lng: number }, bestGuess: { lat: number, lng: number } | null }} info
+   */
+  revealAnswer(info) {
+    this.revealed = info;
+    this._renderReveal();
+  }
+
+  /**
+   * 다음 문제를 위해 모든 국가 색칠, 마커, 정답 표시 및 줌을 초기화합니다.
+   */
+  resetQuestion() {
+    this.countryBest.clear();
+    this.guesses = [];
+    this.revealed = null;
+
+    if (this.countryPaths) {
+      this.countryPaths.attr('fill', '#ffffff');
+    }
+    if (this.markersG) {
+      this.markersG.selectAll('*').remove();
+    }
+    if (this.revealG) {
+      this.revealG.selectAll('*').remove();
+    }
+    if (this.svg && this.zoomBehavior && window.d3) {
+      this.svg.call(this.zoomBehavior.transform, window.d3.zoomIdentity);
+    }
+  }
+}

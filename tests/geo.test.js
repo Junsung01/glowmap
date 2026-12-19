@@ -1,0 +1,206 @@
+import {
+  haversineKm,
+  scoreForDistance,
+  colorForDistance,
+} from '../src/geo.js';
+import { LOCATIONS, VALID_CONTINENTS, pickLocations } from '../src/locations.js';
+import { GameState } from '../src/game.js';
+
+const results = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, pass: true });
+  } catch (err) {
+    results.push({ name, pass: false, error: err?.message || String(err) });
+  }
+}
+
+function assert(cond, msg) {
+  if (!cond) {
+    throw new Error(msg || 'Assertion failed');
+  }
+}
+
+function parseHexRgb(hex) {
+  assert(
+    typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex),
+    `Expected #rrggbb hex color, got: ${hex}`
+  );
+  return {
+    r: parseInt(hex.slice(1, 3), 16),
+    g: parseInt(hex.slice(3, 5), 16),
+    b: parseInt(hex.slice(5, 7), 16),
+  };
+}
+
+// --- haversineKm tests ---
+test('haversineKm: Seoul -> Tokyo is ~1155 km (±15)', () => {
+  const seoul = { lat: 37.5665, lng: 126.978 };
+  const tokyo = { lat: 35.6762, lng: 139.6503 };
+  const d = haversineKm(seoul, tokyo);
+  assert(Math.abs(d - 1155) <= 15, `Expected ~1155 ±15 km, got ${d.toFixed(2)}`);
+});
+
+test('haversineKm: same point is 0', () => {
+  const pt = { lat: 37.5665, lng: 126.978 };
+  const d = haversineKm(pt, pt);
+  assert(d === 0, `Expected 0, got ${d}`);
+});
+
+test('haversineKm: antipodal points are ~20015 km (±20)', () => {
+  const a = { lat: 37.5665, lng: 126.978 };
+  const b = { lat: -37.5665, lng: 126.978 - 180 };
+  const d = haversineKm(a, b);
+  assert(Math.abs(d - 20015) <= 20, `Expected ~20015 ±20 km, got ${d.toFixed(2)}`);
+});
+
+// --- scoreForDistance tests ---
+test('scoreForDistance: score(0) === 5000', () => {
+  const s = scoreForDistance(0);
+  assert(s === 5000, `Expected 5000, got ${s}`);
+});
+
+test('scoreForDistance: score(10) === 5000 (< 25km bonus)', () => {
+  const s = scoreForDistance(10);
+  assert(s === 5000, `Expected 5000, got ${s}`);
+});
+
+test('scoreForDistance: score(2000) ≈ 1839', () => {
+  const s = scoreForDistance(2000);
+  assert(Math.abs(s - 1839) <= 1, `Expected ~1839, got ${s}`);
+});
+
+test('scoreForDistance: score(20000) < 5', () => {
+  const s = scoreForDistance(20000);
+  assert(s >= 0 && s < 5, `Expected < 5, got ${s}`);
+});
+
+test('scoreForDistance: monotonically non-increasing', () => {
+  const distances = [0, 5, 10, 24.9, 25, 30, 100, 250, 500, 1000, 2000, 4000, 8000, 15000, 20000];
+  for (let i = 1; i < distances.length; i += 1) {
+    const prev = scoreForDistance(distances[i - 1]);
+    const curr = scoreForDistance(distances[i]);
+    assert(
+      curr <= prev,
+      `Expected score(${distances[i]})=${curr} <= score(${distances[i - 1]})=${prev}`
+    );
+  }
+});
+
+// --- colorForDistance tests ---
+test('colorForDistance: color(0) is dark red (#8b0000)', () => {
+  const c = colorForDistance(0);
+  assert(c.toLowerCase() === '#8b0000', `Expected #8b0000, got ${c}`);
+});
+
+test('colorForDistance: color(3000) === #fff0f0', () => {
+  const c = colorForDistance(3000);
+  assert(c.toLowerCase() === '#fff0f0', `Expected #fff0f0, got ${c}`);
+});
+
+test('colorForDistance: color(5000) === #fff0f0', () => {
+  const c = colorForDistance(5000);
+  assert(c.toLowerCase() === '#fff0f0', `Expected #fff0f0, got ${c}`);
+});
+
+test('colorForDistance: color(1000) is clearly red (green channel < 150)', () => {
+  const c = colorForDistance(1000);
+  const { r, g, b } = parseHexRgb(c);
+  assert(g < 150 && r > g, `Expected clearly red (G < 150, R > G), got ${c} (${r},${g},${b})`);
+});
+
+test('colorForDistance: red channel is never below green channel', () => {
+  for (let km = 0; km <= 25000; km += 250) {
+    const c = colorForDistance(km);
+    const { r, g } = parseHexRgb(c);
+    assert(r >= g, `At ${km}km, expected R >= G, got ${c} (R=${r}, G=${g})`);
+  }
+});
+
+// --- locations & game state sanity tests ---
+test('locations: at least 40 curated locations and pickLocations(5) returns 5 distinct', () => {
+  assert(LOCATIONS.length >= 40, `Expected >= 40 locations, got ${LOCATIONS.length}`);
+  const picked = pickLocations(5);
+  assert(picked.length === 5, `Expected 5 locations, got ${picked.length}`);
+  const names = new Set(picked.map((l) => l.name));
+  assert(names.size === 5, 'Expected 5 distinct locations');
+});
+
+test('locations: every location has a valid Korean continent from the 6 continents', () => {
+  const validSet = new Set(VALID_CONTINENTS);
+  assert(validSet.size === 6, `Expected 6 valid continents, got ${validSet.size}`);
+  const seen = new Set();
+  for (const loc of LOCATIONS) {
+    assert(
+      typeof loc.continent === 'string' && validSet.has(loc.continent),
+      `Invalid continent "${loc.continent}" for ${loc.name}`
+    );
+    seen.add(loc.continent);
+  }
+  assert(seen.size === 6, `Expected all 6 continents represented, got ${seen.size}`);
+});
+
+test('GameState: ignores guesses before sceneReady, scores best try, ends early under 25km', () => {
+  const game = new GameState();
+  const sample = LOCATIONS.slice(0, 5);
+  game.startNewGame(sample);
+
+  assert(game.submitGuess({ lat: 0, lng: 0 }) === null, 'Should ignore before sceneReady');
+
+  game.setSceneReady({ lat: sample[0].lat, lng: sample[0].lng });
+  const r1 = game.submitGuess({ lat: 0, lng: 0 });
+  assert(r1 !== null && !r1.questionOver, 'First far guess should continue');
+
+  const r2 = game.submitGuess({ lat: sample[0].lat + 0.05, lng: sample[0].lng });
+  assert(r2 !== null && r2.questionOver && r2.currentBestScore === 5000, 'Guess < 25km should end question with 5000');
+  assert(game.continentHint === null, 'Hint should not reveal when question ends on 2nd guess');
+  assert(game.submitGuess({ lat: 0, lng: 0 }) === null, 'Should ignore after questionOver');
+});
+
+test('GameState: exposes continent hint only after 2 non-winning guesses and resets on next question', () => {
+  const game = new GameState();
+  const sample = LOCATIONS.slice(0, 5);
+  game.startNewGame(sample);
+  game.setSceneReady({ lat: sample[0].lat, lng: sample[0].lng });
+
+  assert(game.continentHint === null, 'No hint before any guess');
+
+  // Far guesses (antipodal area)
+  const far = { lat: -sample[0].lat, lng: sample[0].lng > 0 ? sample[0].lng - 180 : sample[0].lng + 180 };
+  game.submitGuess(far);
+  assert(game.continentHint === null, 'No hint after 1st guess');
+
+  const r2 = game.submitGuess(far);
+  assert(!r2.questionOver, '2nd far guess should not end question');
+  assert(
+    game.continentHint === sample[0].continent && r2.continentHint === sample[0].continent,
+    `Expected hint "${sample[0].continent}" after 2nd guess, got "${game.continentHint}"`
+  );
+
+  // Remains visible through tries 3..5 including when question ends
+  game.submitGuess(far);
+  game.submitGuess(far);
+  const r5 = game.submitGuess(far);
+  assert(r5.questionOver, '5th guess should end question');
+  assert(game.continentHint === sample[0].continent, 'Hint stays visible for rest of question');
+
+  // Resets on next question
+  game.advance();
+  assert(game.continentHint === null, 'Hint resets to null when next question starts');
+});
+
+// --- render output ---
+const lines = results.map((r) =>
+  r.pass ? `PASS: ${r.name}` : `FAIL: ${r.name} — ${r.error}`
+);
+const failedCount = results.filter((r) => !r.pass).length;
+const summaryText = failedCount === 0 ? 'ALL PASS' : `${failedCount} FAILED`;
+
+const outputEl = document.getElementById('test-output');
+const summaryEl = document.getElementById('test-summary');
+
+outputEl.textContent = `${lines.join('\n')}\n\n${summaryText}`;
+summaryEl.textContent = summaryText;
+summaryEl.className = failedCount === 0 ? 'pass' : 'fail';
