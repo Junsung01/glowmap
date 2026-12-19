@@ -80,6 +80,17 @@ function computeSatelliteBounds(lat, lng) {
   ];
 }
 
+function isHiDpiScreen() {
+  return (window.devicePixelRatio || 1) >= 1.5;
+}
+
+function defaultSatelliteZoom() {
+  const isCompactMobile =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 768px)').matches;
+  return isCompactMobile ? 17 : 16;
+}
+
 export class SceneViewer {
   /**
    * @param {HTMLElement} containerEl
@@ -125,6 +136,8 @@ export class SceneViewer {
       return { lat: loc.lat, lng: loc.lng, mode: 'satellite' };
     }
 
+    const initialZoom = defaultSatelliteZoom();
+
     // 기존 Street View가 있었거나 Leaflet 인스턴스가 없으면 새로 생성합니다.
     if (!this.leafletMap || !this.leafletHostEl) {
       this._clearHosts();
@@ -134,7 +147,7 @@ export class SceneViewer {
 
       this.leafletMap = window.L.map(this.leafletHostEl, {
         center: [loc.lat, loc.lng],
-        zoom: 16,
+        zoom: initialZoom,
         minZoom: 14,
         maxZoom: 18,
         zoomControl: true,
@@ -142,17 +155,22 @@ export class SceneViewer {
         maxBoundsViscosity: 1.0,
       });
 
+      const hiDpi = isHiDpiScreen();
+      // Leaflet 1.9.4의 detectRetina는 tileSize를 128로 줄이고 zoomOffset을 +1 하며
+      // options.maxZoom을 1 감소시킵니다. 따라서 maxZoom: 19, maxNativeZoom: 18을 주면
+      // 플레이어 줌 범위(14~18)를 그대로 유지하면서 z15~z19 고해상도 타일을 요청합니다.
       window.L.tileLayer(ESRI_SATELLITE_URL, {
         attribution: ESRI_ATTRIBUTION,
         minZoom: 14,
-        maxZoom: 18,
+        maxZoom: hiDpi ? 19 : 18,
         maxNativeZoom: 18,
+        detectRetina: hiDpi,
       }).addTo(this.leafletMap);
     }
 
     const bounds = computeSatelliteBounds(loc.lat, loc.lng);
     this.leafletMap.setMaxBounds(null);
-    this.leafletMap.setView([loc.lat, loc.lng], 16, { animate: false });
+    this.leafletMap.setView([loc.lat, loc.lng], initialZoom, { animate: false });
     this.leafletMap.setMaxBounds(bounds);
 
     requestAnimationFrame(() => {
