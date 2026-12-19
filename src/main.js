@@ -24,6 +24,9 @@ const els = {
   mapContainer: document.getElementById('worldmap-container'),
   mapHint: document.getElementById('map-hint'),
   continentHint: document.getElementById('continent-hint'),
+  hintToast: document.getElementById('hint-toast'),
+  hintToastContinent: document.getElementById('hint-toast-continent'),
+  hintToastClose: document.getElementById('hint-toast-close'),
   guessList: document.getElementById('guess-list'),
   guessEmpty: document.getElementById('guess-empty'),
   revealBanner: document.getElementById('reveal-banner'),
@@ -52,7 +55,29 @@ const worldMap = new WorldMap(els.mapContainer, {
   onGuess: handleMapGuess,
 });
 
+const HINT_TOAST_DURATION_MS = 3000;
 let isIntroOpen = false;
+let hintToastTimer = null;
+
+function hideHintToast() {
+  if (hintToastTimer !== null) {
+    clearTimeout(hintToastTimer);
+    hintToastTimer = null;
+  }
+  if (els.hintToast) {
+    els.hintToast.hidden = true;
+  }
+}
+
+function showHintToast(continent) {
+  if (!els.hintToast || !els.hintToastContinent || !continent) return;
+  hideHintToast();
+  els.hintToastContinent.textContent = continent;
+  els.hintToast.hidden = false;
+  hintToastTimer = window.setTimeout(() => {
+    hideHintToast();
+  }, HINT_TOAST_DURATION_MS);
+}
 
 function syncMapEnabled() {
   worldMap.setEnabled(game.canGuess && !isIntroOpen);
@@ -103,7 +128,7 @@ function updateHintBanner() {
   if (hint) {
     els.continentHint.hidden = false;
     els.continentHint.className = 'continent-hint is-revealed';
-    els.continentHint.textContent = `힌트: 이곳은 ${hint}에 있습니다.`;
+    els.continentHint.textContent = `💡 힌트: 이곳은 ${hint}에 있습니다.`;
   } else if (game.questionOver) {
     els.continentHint.hidden = true;
   } else {
@@ -201,6 +226,7 @@ function showFinalResults() {
 
 function handleMapGuess(payload) {
   if (isIntroOpen) return;
+  hideHintToast();
   const result = game.submitGuess(payload);
   if (!result) return;
 
@@ -209,7 +235,12 @@ function handleMapGuess(payload) {
   updateHintBanner();
   renderGuessList();
 
+  if (result.hintJustUnlocked && result.continentHint) {
+    showHintToast(result.continentHint);
+  }
+
   if (result.questionOver && result.questionSummary) {
+    hideHintToast();
     syncMapEnabled();
     els.mapHint.textContent = '초록색 별이 실제 정답 위치입니다.';
     worldMap.revealAnswer({
@@ -224,6 +255,7 @@ async function loadCurrentQuestion() {
   const loc = game.currentLocation;
   if (!loc) return;
 
+  hideHintToast();
   syncMapEnabled();
   worldMap.resetQuestion();
   els.revealBanner.hidden = true;
@@ -243,10 +275,28 @@ async function loadCurrentQuestion() {
 }
 
 function startNewGame() {
+  hideHintToast();
   els.resultModal.hidden = true;
   const picked = pickLocations(TOTAL_QUESTIONS);
   game.startNewGame(picked);
   loadCurrentQuestion();
+}
+
+if (els.hintToast) {
+  els.hintToast.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+  });
+  els.hintToast.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideHintToast();
+  });
+}
+
+if (els.hintToastClose) {
+  els.hintToastClose.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideHintToast();
+  });
 }
 
 els.helpBtn.addEventListener('click', () => {

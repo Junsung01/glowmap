@@ -116,6 +116,7 @@ export class GameState {
 
     const hitPerfect = km < PERFECT_DISTANCE_KM;
     const outOfTries = this.guesses.length >= MAX_TRIES;
+    const wasHintUnlocked = this.hintUnlocked;
     let questionSummary = null;
 
     if (hitPerfect || outOfTries) {
@@ -136,12 +137,15 @@ export class GameState {
       this.hintUnlocked = true;
     }
 
+    const hintJustUnlocked = !wasHintUnlocked && this.hintUnlocked;
+
     return {
       guess,
       questionOver: this.questionOver,
       isLastQuestion: this.questionIndex >= this.locations.length - 1,
       questionSummary,
       continentHint: this.continentHint,
+      hintJustUnlocked,
       bestGuess: this.bestGuess,
       currentBestScore: this.currentBestScore,
       totalScore: this.totalScore,

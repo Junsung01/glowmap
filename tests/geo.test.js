@@ -241,21 +241,24 @@ test('GameState: exposes continent hint only after 2 non-winning guesses and res
 
   // Far guesses (antipodal area)
   const far = { lat: -sample[0].lat, lng: sample[0].lng > 0 ? sample[0].lng - 180 : sample[0].lng + 180 };
-  game.submitGuess(far);
-  assert(game.continentHint === null, 'No hint after 1st guess');
+  const r1 = game.submitGuess(far);
+  assert(game.continentHint === null && !r1.hintJustUnlocked, 'No hint after 1st guess');
 
   const r2 = game.submitGuess(far);
   assert(!r2.questionOver, '2nd far guess should not end question');
+  assert(r2.hintJustUnlocked === true, 'hintJustUnlocked should be true on 2nd non-winning guess');
   assert(
     game.continentHint === sample[0].continent && r2.continentHint === sample[0].continent,
     `Expected hint "${sample[0].continent}" after 2nd guess, got "${game.continentHint}"`
   );
 
-  // Remains visible through tries 3..5 including when question ends
-  game.submitGuess(far);
-  game.submitGuess(far);
+  // Remains visible through tries 3..5 including when question ends, without re-triggering hintJustUnlocked
+  const r3 = game.submitGuess(far);
+  assert(r3.hintJustUnlocked === false, 'hintJustUnlocked must be false on 3rd guess');
+  const r4 = game.submitGuess(far);
+  assert(r4.hintJustUnlocked === false, 'hintJustUnlocked must be false on 4th guess');
   const r5 = game.submitGuess(far);
-  assert(r5.questionOver, '5th guess should end question');
+  assert(r5.questionOver && r5.hintJustUnlocked === false, '5th guess should end question without re-unlocking hint');
   assert(game.continentHint === sample[0].continent, 'Hint stays visible for rest of question');
 
   // Resets on next question

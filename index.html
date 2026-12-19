@@ -106,6 +106,26 @@
           </div>
         </div>
         <div id="worldmap-container" class="worldmap-container"></div>
+        <div
+          id="hint-toast"
+          class="hint-toast"
+          role="status"
+          aria-live="polite"
+          hidden
+        >
+          <button
+            id="hint-toast-close"
+            type="button"
+            class="hint-toast-close"
+            aria-label="힌트 닫기"
+          >
+            ✕
+          </button>
+          <div class="hint-toast-title">💡 힌트</div>
+          <div class="hint-toast-body">
+            이곳은 <strong id="hint-toast-continent"></strong>에 있습니다.
+          </div>
+        </div>
       </section>
     </main>
 
