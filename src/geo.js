@@ -35,22 +35,44 @@ export function scoreForDistance(km) {
   return Math.round(5000 * Math.exp(-d / 2000));
 }
 
+const COLOR_CUTOFF_KM = 12000;
+const COLOR_LOG_SCALE_KM = 200;
+const COLOR_LOG_DENOM = Math.log(1 + COLOR_CUTOFF_KM / COLOR_LOG_SCALE_KM);
+
+export const COLOR_STOPS = [
+  { t: 0, r: 255, g: 240, b: 240 },    // #fff0f0
+  { t: 0.25, r: 252, g: 187, b: 161 }, // #fcbba1
+  { t: 0.5, r: 251, g: 106, b: 74 },   // #fb6a4a
+  { t: 0.75, r: 203, g: 24, b: 29 },   // #cb181d
+  { t: 1, r: 103, g: 0, b: 13 },       // #67000d
+];
+
 /**
  * 거리(km)에 따른 히트맵 색상(#rrggbb)을 계산합니다.
- * 3000km 이상은 정확히 #fff0f0, 가까워질수록 가파르게 짙은 암적색(#8b0000)으로 변합니다.
+ * 로그 곡선(12,000km 컷오프)으로 t를 구하고 5단계 빨강 램프를 구간 선형 보간합니다.
  * @param {number} km
  * @returns {string}
  */
 export function colorForDistance(km) {
   const d = Math.max(0, km);
-  const t = Math.pow(Math.max(0, 1 - d / 3000), 2); // 1 at 0 km, 0 at >= 3000 km
+  const rawT = 1 - Math.log(1 + d / COLOR_LOG_SCALE_KM) / COLOR_LOG_DENOM;
+  const t = Math.min(1, Math.max(0, rawT));
 
-  const far = { r: 255, g: 240, b: 240 };  // #fff0f0
-  const near = { r: 139, g: 0, b: 0 };     // #8b0000
+  let low = COLOR_STOPS[0];
+  let high = COLOR_STOPS[COLOR_STOPS.length - 1];
+  for (let i = 0; i < COLOR_STOPS.length - 1; i += 1) {
+    if (t >= COLOR_STOPS[i].t && t <= COLOR_STOPS[i + 1].t) {
+      low = COLOR_STOPS[i];
+      high = COLOR_STOPS[i + 1];
+      break;
+    }
+  }
 
-  const r = Math.round(far.r + (near.r - far.r) * t);
-  const g = Math.round(far.g + (near.g - far.g) * t);
-  const b = Math.round(far.b + (near.b - far.b) * t);
+  const span = high.t - low.t;
+  const f = span > 0 ? (t - low.t) / span : 0;
+  const r = Math.round(low.r + (high.r - low.r) * f);
+  const g = Math.round(low.g + (high.g - low.g) * f);
+  const b = Math.round(low.b + (high.b - low.b) * f);
 
   const toHex = (v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0');
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
@@ -102,15 +124,19 @@ export function pickScaleBar(pxPerKm, minPx = 60, maxPx = 140) {
 }
 
 /**
- * 배경색(#rrggbb)에 대비되는 텍스트 색상을 반환합니다.
+ * 배경색(#rrggbb)에 대해 WCAG 상대 휘도 기준으로 가독성이 높은 텍스트 색상을 반환합니다.
  * @param {string} hexColor
  * @returns {string}
  */
 export function contrastTextColor(hexColor) {
   const hex = hexColor.replace('#', '');
-  const r = parseInt(hex.slice(0, 2), 16);
-  const g = parseInt(hex.slice(2, 4), 16);
-  const b = parseInt(hex.slice(4, 6), 16);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.62 ? '#1f2937' : '#ffffff';
+  const toLinear = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const r = toLinear(parseInt(hex.slice(0, 2), 16));
+  const g = toLinear(parseInt(hex.slice(2, 4), 16));
+  const b = toLinear(parseInt(hex.slice(4, 6), 16));
+  const relLuminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return relLuminance > 0.22 ? '#1f2937' : '#ffffff';
 }

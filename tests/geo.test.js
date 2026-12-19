@@ -2,6 +2,7 @@ import {
   haversineKm,
   scoreForDistance,
   colorForDistance,
+  contrastTextColor,
   pickScaleBar,
   SCALE_BAR_DISTANCES_KM,
 } from '../src/geo.js';
@@ -98,25 +99,36 @@ test('scoreForDistance: monotonically non-increasing', () => {
 });
 
 // --- colorForDistance tests ---
-test('colorForDistance: color(0) is dark red (#8b0000)', () => {
+test('colorForDistance: color(0) === #67000d', () => {
   const c = colorForDistance(0);
-  assert(c.toLowerCase() === '#8b0000', `Expected #8b0000, got ${c}`);
+  assert(c.toLowerCase() === '#67000d', `Expected #67000d, got ${c}`);
 });
 
-test('colorForDistance: color(3000) === #fff0f0', () => {
-  const c = colorForDistance(3000);
-  assert(c.toLowerCase() === '#fff0f0', `Expected #fff0f0, got ${c}`);
+test('colorForDistance: color(12000) === #fff0f0 and color(20000) === #fff0f0', () => {
+  const c12 = colorForDistance(12000);
+  const c20 = colorForDistance(20000);
+  assert(c12.toLowerCase() === '#fff0f0', `Expected #fff0f0 at 12000km, got ${c12}`);
+  assert(c20.toLowerCase() === '#fff0f0', `Expected #fff0f0 at 20000km, got ${c20}`);
 });
 
-test('colorForDistance: color(5000) === #fff0f0', () => {
-  const c = colorForDistance(5000);
-  assert(c.toLowerCase() === '#fff0f0', `Expected #fff0f0, got ${c}`);
-});
+test('colorForDistance: green channel is monotonically non-decreasing and 3000/6000/9000km are distinct from each other and #fff0f0', () => {
+  const distances = [0, 100, 500, 1000, 3000, 6000, 9000, 12000];
+  let prevG = -1;
+  for (const km of distances) {
+    const c = colorForDistance(km);
+    const { g } = parseHexRgb(c);
+    assert(g >= prevG, `Expected G(${km}km)=${g} >= prev ${prevG}`);
+    prevG = g;
+  }
 
-test('colorForDistance: color(1000) is clearly red (green channel < 150)', () => {
-  const c = colorForDistance(1000);
-  const { r, g, b } = parseHexRgb(c);
-  assert(g < 150 && r > g, `Expected clearly red (G < 150, R > G), got ${c} (${r},${g},${b})`);
+  const c3 = colorForDistance(3000).toLowerCase();
+  const c6 = colorForDistance(6000).toLowerCase();
+  const c9 = colorForDistance(9000).toLowerCase();
+  const distinct = new Set([c3, c6, c9, '#fff0f0']);
+  assert(
+    distinct.size === 4,
+    `Expected 3000/6000/9000km and #fff0f0 to all be distinct, got ${c3}, ${c6}, ${c9}`
+  );
 });
 
 test('colorForDistance: red channel is never below green channel', () => {
@@ -125,6 +137,14 @@ test('colorForDistance: red channel is never below green channel', () => {
     const { r, g } = parseHexRgb(c);
     assert(r >= g, `At ${km}km, expected R >= G, got ${c} (R=${r}, G=${g})`);
   }
+});
+
+test('contrastTextColor: readable dark/white text on every color stop', () => {
+  assert(contrastTextColor('#fff0f0') === '#1f2937', 'Expected dark text on #fff0f0');
+  assert(contrastTextColor('#fcbba1') === '#1f2937', 'Expected dark text on #fcbba1');
+  assert(contrastTextColor('#fb6a4a') === '#1f2937', 'Expected dark text on #fb6a4a');
+  assert(contrastTextColor('#cb181d') === '#ffffff', 'Expected white text on #cb181d');
+  assert(contrastTextColor('#67000d') === '#ffffff', 'Expected white text on #67000d');
 });
 
 // --- pickScaleBar tests ---
