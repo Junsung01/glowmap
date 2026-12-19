@@ -1,6 +1,7 @@
 import {
   haversineKm,
   scoreForDistance,
+  colorIntensityForDistance,
   colorForDistance,
   contrastTextColor,
   pickScaleBar,
@@ -104,30 +105,45 @@ test('colorForDistance: color(0) === #67000d', () => {
   assert(c.toLowerCase() === '#67000d', `Expected #67000d, got ${c}`);
 });
 
-test('colorForDistance: color(12000) === #fff0f0 and color(20000) === #fff0f0', () => {
+test('colorForDistance: color(7000) === #fff0f0 and color(12000) === #fff0f0', () => {
+  const c7 = colorForDistance(7000);
   const c12 = colorForDistance(12000);
-  const c20 = colorForDistance(20000);
+  assert(c7.toLowerCase() === '#fff0f0', `Expected #fff0f0 at 7000km, got ${c7}`);
   assert(c12.toLowerCase() === '#fff0f0', `Expected #fff0f0 at 12000km, got ${c12}`);
-  assert(c20.toLowerCase() === '#fff0f0', `Expected #fff0f0 at 20000km, got ${c20}`);
 });
 
-test('colorForDistance: green channel is monotonically non-decreasing and 3000/6000/9000km are distinct from each other and #fff0f0', () => {
-  const distances = [0, 100, 500, 1000, 3000, 6000, 9000, 12000];
+test('colorForDistance: 1500km has intensity 0.65 ± 0.001 and deep red (green <= 110)', () => {
+  const t = colorIntensityForDistance(1500);
+  assert(Math.abs(t - 0.65) <= 0.001, `Expected t(1500km) ≈ 0.65, got ${t}`);
+  const c = colorForDistance(1500);
+  const { g } = parseHexRgb(c);
+  assert(g <= 110, `Expected G(1500km) <= 110, got ${c} (G=${g})`);
+});
+
+test('colorForDistance: 5000km is light but tinted (200 <= green <= 239)', () => {
+  const c = colorForDistance(5000);
+  const { g } = parseHexRgb(c);
+  assert(g >= 200 && g <= 239, `Expected 200 <= G(5000km) <= 239, got ${c} (G=${g})`);
+});
+
+test('colorForDistance: strictly decreasing intensities and distinct colors over [0,300,1500,3000,5000,7000]', () => {
+  const distances = [0, 300, 1500, 3000, 5000, 7000];
+  const seen = new Set();
+  let prevT = Infinity;
   let prevG = -1;
   for (const km of distances) {
-    const c = colorForDistance(km);
+    const t = colorIntensityForDistance(km);
+    const c = colorForDistance(km).toLowerCase();
     const { g } = parseHexRgb(c);
+    assert(t < prevT, `Expected t(${km}km)=${t} < prev ${prevT}`);
     assert(g >= prevG, `Expected G(${km}km)=${g} >= prev ${prevG}`);
+    prevT = t;
     prevG = g;
+    seen.add(c);
   }
-
-  const c3 = colorForDistance(3000).toLowerCase();
-  const c6 = colorForDistance(6000).toLowerCase();
-  const c9 = colorForDistance(9000).toLowerCase();
-  const distinct = new Set([c3, c6, c9, '#fff0f0']);
   assert(
-    distinct.size === 4,
-    `Expected 3000/6000/9000km and #fff0f0 to all be distinct, got ${c3}, ${c6}, ${c9}`
+    seen.size === distances.length,
+    `Expected ${distances.length} distinct colors, got ${seen.size}: ${Array.from(seen).join(', ')}`
   );
 });
 

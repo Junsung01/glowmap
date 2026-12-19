@@ -35,9 +35,14 @@ export function scoreForDistance(km) {
   return Math.round(5000 * Math.exp(-d / 2000));
 }
 
-const COLOR_CUTOFF_KM = 12000;
-const COLOR_LOG_SCALE_KM = 200;
-const COLOR_LOG_DENOM = Math.log(1 + COLOR_CUTOFF_KM / COLOR_LOG_SCALE_KM);
+export const COLOR_CURVE = [
+  [0, 1.0],
+  [300, 0.92],
+  [1500, 0.65],
+  [3000, 0.35],
+  [5000, 0.12],
+  [7000, 0],
+];
 
 export const COLOR_STOPS = [
   { t: 0, r: 255, g: 240, b: 240 },    // #fff0f0
@@ -48,15 +53,35 @@ export const COLOR_STOPS = [
 ];
 
 /**
+ * 거리(km)를 [0, 1] 범위의 색상 강도 t로 변환합니다.
+ * COLOR_CURVE 제어점 사이를 구간 선형 보간하며, 7,000km 이상은 0을 반환합니다.
+ * @param {number} km
+ * @returns {number}
+ */
+export function colorIntensityForDistance(km) {
+  const d = Math.max(0, km);
+  const last = COLOR_CURVE[COLOR_CURVE.length - 1];
+  if (d >= last[0]) return last[1];
+
+  for (let i = 0; i < COLOR_CURVE.length - 1; i += 1) {
+    const [d0, t0] = COLOR_CURVE[i];
+    const [d1, t1] = COLOR_CURVE[i + 1];
+    if (d >= d0 && d <= d1) {
+      const f = d1 > d0 ? (d - d0) / (d1 - d0) : 0;
+      return t0 + (t1 - t0) * f;
+    }
+  }
+  return 0;
+}
+
+/**
  * 거리(km)에 따른 히트맵 색상(#rrggbb)을 계산합니다.
- * 로그 곡선(12,000km 컷오프)으로 t를 구하고 5단계 빨강 램프를 구간 선형 보간합니다.
+ * 구간 선형 강도 곡선(7,000km 컷오프)으로 t를 구하고 5단계 빨강 램프를 구간 선형 보간합니다.
  * @param {number} km
  * @returns {string}
  */
 export function colorForDistance(km) {
-  const d = Math.max(0, km);
-  const rawT = 1 - Math.log(1 + d / COLOR_LOG_SCALE_KM) / COLOR_LOG_DENOM;
-  const t = Math.min(1, Math.max(0, rawT));
+  const t = colorIntensityForDistance(km);
 
   let low = COLOR_STOPS[0];
   let high = COLOR_STOPS[COLOR_STOPS.length - 1];

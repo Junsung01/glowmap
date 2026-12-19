@@ -1,4 +1,4 @@
-import { contrastTextColor } from './geo.js';
+import { contrastTextColor, colorIntensityForDistance } from './geo.js';
 import { pickLocations } from './locations.js';
 import { SceneViewer } from './scene.js';
 import { WorldMap } from './worldmap.js';
@@ -283,7 +283,17 @@ els.restartBtn.addEventListener('click', () => {
   startNewGame();
 });
 
+function positionLegendTicks() {
+  document.querySelectorAll('.legend-tick[data-km]').forEach((el) => {
+    const km = Number(el.dataset.km);
+    if (!Number.isFinite(km)) return;
+    const pct = colorIntensityForDistance(km) * 100;
+    el.style.left = `${pct.toFixed(2)}%`;
+  });
+}
+
 async function bootstrap() {
+  positionLegendTicks();
   if (shouldShowIntroOnLoad()) {
     openIntro();
   }
