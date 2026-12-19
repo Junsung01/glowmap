@@ -192,8 +192,22 @@ test('pickScaleBar: chooses nice round distances within 60-140px and shrinks on 
 });
 
 // --- locations & game state sanity tests ---
-test('locations: at least 40 curated locations and pickLocations(5) returns 5 distinct', () => {
-  assert(LOCATIONS.length >= 40, `Expected >= 40 locations, got ${LOCATIONS.length}`);
+test('locations: at least 190 curated locations, unique names, valid lat/lng, and pickLocations(5) returns 5 distinct', () => {
+  assert(LOCATIONS.length >= 190, `Expected >= 190 locations, got ${LOCATIONS.length}`);
+  const allNames = new Set();
+  for (const loc of LOCATIONS) {
+    assert(typeof loc.name === 'string' && loc.name.trim().length > 0, 'Location name must be non-empty');
+    assert(!allNames.has(loc.name), `Duplicate location name: ${loc.name}`);
+    allNames.add(loc.name);
+    assert(
+      Number.isFinite(loc.lat) && loc.lat >= -90 && loc.lat <= 90,
+      `Invalid lat ${loc.lat} for ${loc.name}`
+    );
+    assert(
+      Number.isFinite(loc.lng) && loc.lng >= -180 && loc.lng <= 180,
+      `Invalid lng ${loc.lng} for ${loc.name}`
+    );
+  }
   const picked = pickLocations(5);
   assert(picked.length === 5, `Expected 5 locations, got ${picked.length}`);
   const names = new Set(picked.map((l) => l.name));
