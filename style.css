@@ -530,6 +530,10 @@ body {
 }
 
 .layer-graticule,
+.layer-fills,
+.layer-fills *,
+.layer-borders,
+.layer-borders *,
 .layer-labels,
 .layer-markers,
 .layer-markers *,

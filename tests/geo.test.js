@@ -1,5 +1,7 @@
 import {
   haversineKm,
+  kmToDegrees,
+  GLOW_RADIUS_KM,
   scoreForDistance,
   colorIntensityForDistance,
   colorForDistance,
@@ -64,6 +66,15 @@ test('haversineKm: antipodal points are ~20015 km (±20)', () => {
   const b = { lat: -37.5665, lng: 126.978 - 180 };
   const d = haversineKm(a, b);
   assert(Math.abs(d - 20015) <= 20, `Expected ~20015 ±20 km, got ${d.toFixed(2)}`);
+});
+
+test('kmToDegrees: converts km to geodesic degrees accurately', () => {
+  assert(kmToDegrees(0) === 0, 'Expected 0 deg for 0 km');
+  assert(Math.abs(kmToDegrees(111.195) - 1) < 0.001, `Expected ~1 deg, got ${kmToDegrees(111.195)}`);
+  assert(
+    GLOW_RADIUS_KM === 1000 && Math.abs(kmToDegrees(GLOW_RADIUS_KM) - 8.9932) < 0.01,
+    `Expected ~8.993 deg for 1000km, got ${kmToDegrees(GLOW_RADIUS_KM)}`
+  );
 });
 
 // --- scoreForDistance tests ---

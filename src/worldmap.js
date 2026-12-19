@@ -1,4 +1,10 @@
-import { contrastTextColor, haversineKm, pickScaleBar } from './geo.js';
+import {
+  contrastTextColor,
+  haversineKm,
+  pickScaleBar,
+  GLOW_RADIUS_KM,
+  kmToDegrees,
+} from './geo.js';
 
 const WORLD_ATLAS_URL =
   'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
@@ -58,6 +64,7 @@ export class WorldMap {
     this.enabled = false;
 
     this.features = [];
+    this.featureById = new Map();
     this.width = 0;
     this.height = 0;
     this.worldWidth = 0;
@@ -69,7 +76,7 @@ export class WorldMap {
     this.hasInitializedTransform = false;
 
     // 현재 문제 상태
-    this.countryBest = new Map(); // countryId -> { km, color }
+    this.questionCounter = 0;
     this.guesses = []; // { lat, lng, km, color, tryNumber, countryId }
     this.revealed = null; // { answer: { lat, lng }, bestGuess: { lat, lng } | null }
 
@@ -93,6 +100,7 @@ export class WorldMap {
     this.features = allCountries.filter(
       (f) => String(f.id) !== '010' && f.properties?.name !== 'Antarctica'
     );
+    this.featureById = new Map(this.features.map((f) => [String(f.id), f]));
 
     this._buildDom();
     this._setupZoom();
@@ -120,6 +128,8 @@ export class WorldMap {
       .attr('role', 'img')
       .attr('aria-label', '세계 지도 추측 영역');
 
+    this.defs = this.svg.append('defs');
+
     this.oceanRect = this.svg
       .append('rect')
       .attr('class', 'ocean-bg')
@@ -131,6 +141,14 @@ export class WorldMap {
       .attr('class', 'layer-graticule')
       .attr('pointer-events', 'none');
     this.countriesG = this.rootG.append('g').attr('class', 'layer-countries');
+    this.fillsG = this.rootG
+      .append('g')
+      .attr('class', 'layer-fills')
+      .attr('pointer-events', 'none');
+    this.bordersG = this.rootG
+      .append('g')
+      .attr('class', 'layer-borders')
+      .attr('pointer-events', 'none');
     this.labelsG = this.rootG
       .append('g')
       .attr('class', 'layer-labels')
@@ -345,17 +363,24 @@ export class WorldMap {
       .attr('fill', 'none')
       .attr('stroke', '#dde6ee');
 
-    // 국가 폴리곤
+    // 국가 기본 폴리곤 (항상 흰색 유지; 클릭 영역 판별용)
     this.countryPaths = this.countriesG
       .selectAll('path.country')
       .data(this.features, (d) => String(d.id))
       .join('path')
       .attr('class', 'country')
       .attr('d', this.pathGen)
-      .attr('fill', (d) => {
-        const best = this.countryBest.get(String(d.id));
-        return best ? best.color : '#ffffff';
-      })
+      .attr('fill', '#ffffff')
+      .attr('stroke', 'none');
+
+    // 국가 경계선 오버레이 (채움 레이어 위에 항상 선명하게 유지)
+    this.borderPaths = this.bordersG
+      .selectAll('path.country-border')
+      .data(this.features, (d) => String(d.id))
+      .join('path')
+      .attr('class', 'country-border')
+      .attr('d', this.pathGen)
+      .attr('fill', 'none')
       .attr('stroke', '#9aa5b1');
 
     // 국가 이름 레이블 (각 국가의 가장 큰 폴리곤 중심에 배치)
@@ -399,6 +424,7 @@ export class WorldMap {
       .attr('dominant-baseline', 'central')
       .text((d) => d.name);
 
+    this._renderFills();
     this._renderMarkers();
     this._renderReveal();
 
@@ -443,8 +469,8 @@ export class WorldMap {
 
     this.graticuleG.selectAll('path.graticule').attr('stroke-width', 0.35 / k);
 
-    if (this.countryPaths) {
-      this.countryPaths.attr('stroke-width', 0.5 / k);
+    if (this.borderPaths) {
+      this.borderPaths.attr('stroke-width', 0.5 / k);
     }
 
     if (this.labelTexts) {
@@ -508,6 +534,52 @@ export class WorldMap {
     });
 
     this._updateScaleBar();
+  }
+
+  _renderFills() {
+    if (!this.projection || !this.pathGen || !this.defs || !this.fillsG) return;
+    const d3 = window.d3;
+    const radiusDeg = kmToDegrees(GLOW_RADIUS_KM);
+
+    // 거리가 먼 추측부터 먼저 그려, 원이 겹칠 때 더 가까운 추측 색상이 항상 위에 오도록 정렬합니다.
+    const landGuesses = this.guesses
+      .filter((g) => g.countryId != null && this.featureById.has(g.countryId))
+      .slice()
+      .sort((a, b) => b.km - a.km || a.tryNumber - b.tryNumber);
+
+    this.defs.selectAll('clipPath.glow-clip').remove();
+    this.fillsG.selectAll('path.guess-fill').remove();
+
+    for (const g of landGuesses) {
+      const feature = this.featureById.get(g.countryId);
+      const countryD = this.pathGen(feature);
+      if (!countryD) continue;
+
+      const circleGeo = d3
+        .geoCircle()
+        .center([g.lng, g.lat])
+        .radius(radiusDeg)
+        .precision(1.5)();
+      const clipD = this.pathGen(circleGeo);
+      if (!clipD) continue;
+
+      const clipId = `glow-clip-${this.questionCounter}-${g.tryNumber}`;
+      this.defs
+        .append('clipPath')
+        .attr('class', 'glow-clip')
+        .attr('id', clipId)
+        .append('path')
+        .attr('d', clipD);
+
+      this.fillsG
+        .append('path')
+        .attr('class', 'guess-fill')
+        .attr('data-try', g.tryNumber)
+        .attr('d', countryD)
+        .attr('fill', g.color)
+        .attr('clip-path', `url(#${clipId})`)
+        .attr('pointer-events', 'none');
+    }
   }
 
   _renderMarkers() {
@@ -616,19 +688,7 @@ export class WorldMap {
    */
   recordGuess(guess) {
     this.guesses.push(guess);
-
-    if (guess.countryId != null) {
-      const prev = this.countryBest.get(guess.countryId);
-      if (!prev || guess.km < prev.km) {
-        this.countryBest.set(guess.countryId, { km: guess.km, color: guess.color });
-        if (this.countryPaths) {
-          this.countryPaths
-            .filter((d) => String(d.id) === guess.countryId)
-            .attr('fill', guess.color);
-        }
-      }
-    }
-
+    this._renderFills();
     this._renderMarkers();
   }
 
@@ -664,15 +724,18 @@ export class WorldMap {
   }
 
   /**
-   * 다음 문제를 위해 모든 국가 색칠, 마커, 정답 표시 및 줌을 초기화합니다.
+   * 다음 문제를 위해 모든 추측 채움, 클립 경로, 마커, 정답 표시 및 줌을 초기화합니다.
    */
   resetQuestion() {
-    this.countryBest.clear();
+    this.questionCounter += 1;
     this.guesses = [];
     this.revealed = null;
 
-    if (this.countryPaths) {
-      this.countryPaths.attr('fill', '#ffffff');
+    if (this.defs) {
+      this.defs.selectAll('clipPath.glow-clip').remove();
+    }
+    if (this.fillsG) {
+      this.fillsG.selectAll('*').remove();
     }
     if (this.markersG) {
       this.markersG.selectAll('*').remove();

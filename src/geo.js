@@ -1,5 +1,16 @@
 const EARTH_RADIUS_KM = 6371.0088;
 const DEG_TO_RAD = Math.PI / 180;
+export const KM_PER_DEGREE = EARTH_RADIUS_KM * DEG_TO_RAD; // ≈ 111.195 km/deg
+export const GLOW_RADIUS_KM = 1000;
+
+/**
+ * 지표면 거리(km)를 지오데식 각도(도, degrees)로 변환합니다.
+ * @param {number} km
+ * @returns {number}
+ */
+export function kmToDegrees(km) {
+  return Math.max(0, km) / KM_PER_DEGREE;
+}
 
 /**
  * 두 좌표 { lat, lng } 사이의 대원 거리(km)를 하버사인 공식으로 계산합니다.
