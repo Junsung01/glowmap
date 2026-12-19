@@ -43,6 +43,8 @@ const sceneViewer = new SceneViewer(els.sceneContainer, {
   onModeChange: ({ mode, label }) => {
     els.modeBadge.textContent = label;
     els.modeBadge.dataset.mode = mode;
+    els.modeBadge.title = label;
+    els.modeBadge.setAttribute('aria-label', label);
   },
 });
 
@@ -69,6 +71,20 @@ function closeIntro() {
   els.introModal.hidden = true;
   markIntroSeen();
   syncMapEnabled();
+}
+
+function isTouchInput() {
+  return (
+    (typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches) ||
+    navigator.maxTouchPoints > 0
+  );
+}
+
+function readyMapHintText() {
+  return isTouchInput()
+    ? '탭해서 추측 · 두 손가락으로 확대'
+    : '지도를 클릭해 위치를 추측하세요. (드래그로 이동, 휠로 확대/축소)';
 }
 
 function formatNumber(n) {
@@ -223,7 +239,7 @@ async function loadCurrentQuestion() {
   els.sceneLoading.hidden = true;
   game.setSceneReady({ lat: loaded.lat, lng: loaded.lng });
   syncMapEnabled();
-  els.mapHint.textContent = '지도를 클릭해 위치를 추측하세요. (드래그로 이동, 휠로 확대/축소)';
+  els.mapHint.textContent = readyMapHintText();
 }
 
 function startNewGame() {

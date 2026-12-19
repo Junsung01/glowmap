@@ -93,6 +93,17 @@ export class SceneViewer {
     this.svHostEl = null;
     this.leafletHostEl = null;
     this.loadToken = 0;
+    this.resizeObserver = null;
+  }
+
+  _observeResize() {
+    if (this.resizeObserver || typeof ResizeObserver === 'undefined') return;
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.leafletMap) {
+        this.leafletMap.invalidateSize();
+      }
+    });
+    this.resizeObserver.observe(this.containerEl);
   }
 
   _clearHosts() {
@@ -147,6 +158,7 @@ export class SceneViewer {
     requestAnimationFrame(() => {
       if (this.leafletMap) this.leafletMap.invalidateSize();
     });
+    this._observeResize();
 
     this.onModeChange({ mode: 'satellite', label });
     return { lat: loc.lat, lng: loc.lng, mode: 'satellite' };

@@ -60,17 +60,23 @@ export class WorldMap {
     this.features = [];
     this.width = 0;
     this.height = 0;
+    this.worldWidth = 0;
+    this.isCoverMode = false;
     this.projection = null;
     this.pathGen = null;
-    this.currentTransform = window.d3 ? window.d3.zoomIdentity : { k: 1, x: 0, y: 0 };
+    this.defaultTransform = window.d3 ? window.d3.zoomIdentity : { k: 1, x: 0, y: 0 };
+    this.currentTransform = this.defaultTransform;
+    this.hasInitializedTransform = false;
 
     // 현재 문제 상태
     this.countryBest = new Map(); // countryId -> { km, color }
     this.guesses = []; // { lat, lng, km, color, tryNumber, countryId }
     this.revealed = null; // { answer: { lat, lng }, bestGuess: { lat, lng } | null }
 
-    // 클릭 vs 드래그 판별용
+    // 클릭/탭 vs 드래그 판별용
     this.pointerDownPos = null;
+    this.activePointerIds = new Set();
+    this.wasMultiTouch = false;
     this.resizeObserver = null;
   }
 
@@ -156,7 +162,10 @@ export class WorldMap {
       } else if (action === 'out') {
         this.svg.transition().duration(200).call(this.zoomBehavior.scaleBy, 1 / 1.7);
       } else if (action === 'reset') {
-        this.svg.transition().duration(220).call(this.zoomBehavior.transform, d3.zoomIdentity);
+        this.svg
+          .transition()
+          .duration(220)
+          .call(this.zoomBehavior.transform, this.defaultTransform || d3.zoomIdentity);
       }
     });
     this.containerEl.appendChild(controls);
@@ -196,20 +205,44 @@ export class WorldMap {
     const svgNode = this.svg.node();
 
     svgNode.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      this.pointerDownPos = { x: e.clientX, y: e.clientY };
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      this.activePointerIds.add(e.pointerId);
+      if (this.activePointerIds.size > 1) {
+        this.wasMultiTouch = true;
+        this.pointerDownPos = null;
+        return;
+      }
+      this.wasMultiTouch = false;
+      this.pointerDownPos = {
+        x: e.clientX,
+        y: e.clientY,
+        pointerType: e.pointerType || 'mouse',
+      };
     });
+
+    const releasePointer = (e) => {
+      this.activePointerIds.delete(e.pointerId);
+    };
+    svgNode.addEventListener('pointerup', releasePointer);
+    svgNode.addEventListener('pointercancel', releasePointer);
 
     svgNode.addEventListener('click', (e) => {
       if (!this.enabled || !this.projection) return;
+
+      if (this.wasMultiTouch) {
+        this.wasMultiTouch = false;
+        this.pointerDownPos = null;
+        return;
+      }
 
       if (this.pointerDownPos) {
         const moved = Math.hypot(
           e.clientX - this.pointerDownPos.x,
           e.clientY - this.pointerDownPos.y
         );
+        const threshold = this.pointerDownPos.pointerType === 'touch' ? 8 : 4;
         this.pointerDownPos = null;
-        if (moved > 4) return;
+        if (moved > threshold) return;
       }
 
       const [sx, sy] = d3.pointer(e, svgNode);
@@ -248,27 +281,57 @@ export class WorldMap {
     this._render();
   }
 
+  _shouldUseCoverMode() {
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(max-width: 768px)').matches;
+    }
+    return this.width <= 768;
+  }
+
   _render() {
     const d3 = window.d3;
     const rect = this.containerEl.getBoundingClientRect();
-    this.width = Math.max(300, Math.floor(rect.width) || 640);
-    this.height = Math.max(220, Math.floor(rect.height) || 400);
+    const prevCoverMode = this.isCoverMode;
+    this.width = Math.max(240, Math.floor(rect.width) || 640);
+    this.height = Math.max(180, Math.floor(rect.height) || 400);
+    this.isCoverMode = this._shouldUseCoverMode();
+
+    // 모바일(좁은 화면)에서는 지도 높이에 맞춰 세계 지도를 채워(cover) 육지를 크게 표시하고
+    // 좌우 드래그로 아메리카부터 오세아니아까지 이동할 수 있게 합니다.
+    this.worldWidth = this.isCoverMode
+      ? Math.max(this.width, Math.round(this.height * 1.62))
+      : this.width;
 
     this.svg.attr('viewBox', `0 0 ${this.width} ${this.height}`);
     this.oceanRect.attr('width', this.width).attr('height', this.height);
 
     this.projection = d3
       .geoMercator()
-      .fitExtent([[0, 0], [this.width, this.height]], MERCATOR_BOUNDS_FEATURE)
-      .clipExtent([[0, 0], [this.width, this.height]]);
+      .fitExtent([[0, 0], [this.worldWidth, this.height]], MERCATOR_BOUNDS_FEATURE)
+      .clipExtent([[0, 0], [this.worldWidth, this.height]]);
 
     this.pathGen = d3.geoPath(this.projection);
 
+    if (this.isCoverMode && this.worldWidth > this.width) {
+      const centerPt = this.projection([20, 0]);
+      const rawTx = centerPt ? this.width / 2 - centerPt[0] : (this.width - this.worldWidth) / 2;
+      const minTx = this.width - this.worldWidth;
+      const clampedTx = Math.max(minTx, Math.min(0, rawTx));
+      this.defaultTransform = d3.zoomIdentity.translate(clampedTx, 0);
+    } else {
+      this.defaultTransform = d3.zoomIdentity;
+    }
+
     if (this.zoomBehavior) {
-      this.zoomBehavior.translateExtent([
-        [0, 0],
-        [this.width, this.height],
-      ]);
+      this.zoomBehavior
+        .extent([
+          [0, 0],
+          [this.width, this.height],
+        ])
+        .translateExtent([
+          [0, 0],
+          [this.worldWidth, this.height],
+        ]);
     }
 
     // 매우 연한 경위선 (graticule)
@@ -305,7 +368,12 @@ export class WorldMap {
       if (!Number.isFinite(area) || area < 8) continue;
       const centroid = this.pathGen.centroid(mainPoly);
       if (!centroid || !Number.isFinite(centroid[0]) || !Number.isFinite(centroid[1])) continue;
-      if (centroid[0] < 0 || centroid[0] > this.width || centroid[1] < 0 || centroid[1] > this.height) {
+      if (
+        centroid[0] < 0 ||
+        centroid[0] > this.worldWidth ||
+        centroid[1] < 0 ||
+        centroid[1] > this.height
+      ) {
         continue;
       }
       labelData.push({
@@ -333,7 +401,17 @@ export class WorldMap {
 
     this._renderMarkers();
     this._renderReveal();
-    this._applyZoomScale();
+
+    if (!this.hasInitializedTransform || prevCoverMode !== this.isCoverMode) {
+      this.hasInitializedTransform = true;
+      if (this.zoomBehavior) {
+        this.svg.call(this.zoomBehavior.transform, this.defaultTransform);
+      } else {
+        this._applyZoomScale();
+      }
+    } else {
+      this._applyZoomScale();
+    }
   }
 
   _updateScaleBar() {
@@ -561,6 +639,28 @@ export class WorldMap {
   revealAnswer(info) {
     this.revealed = info;
     this._renderReveal();
+
+    // 모바일 cover 모드에서는 정답(초록 별)이 화면 밖(예: 한국·미국·호주)에 있을 수 있으므로
+    // 정답 위치가 보이도록 수평 중앙으로 부드럽게 이동합니다.
+    if (
+      this.isCoverMode &&
+      this.worldWidth > this.width &&
+      this.projection &&
+      this.zoomBehavior &&
+      window.d3 &&
+      info?.answer
+    ) {
+      const ansPt = this.projection([info.answer.lng, info.answer.lat]);
+      if (ansPt && Number.isFinite(ansPt[0])) {
+        const minTx = this.width - this.worldWidth;
+        const targetTx = Math.max(minTx, Math.min(0, this.width / 2 - ansPt[0]));
+        const targetTransform = window.d3.zoomIdentity.translate(targetTx, 0);
+        this.svg
+          .transition()
+          .duration(260)
+          .call(this.zoomBehavior.transform, targetTransform);
+      }
+    }
   }
 
   /**
@@ -581,7 +681,10 @@ export class WorldMap {
       this.revealG.selectAll('*').remove();
     }
     if (this.svg && this.zoomBehavior && window.d3) {
-      this.svg.call(this.zoomBehavior.transform, window.d3.zoomIdentity);
+      this.svg.call(
+        this.zoomBehavior.transform,
+        this.defaultTransform || window.d3.zoomIdentity
+      );
     }
   }
 }
