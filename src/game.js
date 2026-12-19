@@ -3,7 +3,8 @@ import { haversineKm, scoreForDistance, colorForDistance } from './geo.js';
 export const TOTAL_QUESTIONS = 5;
 export const MAX_TRIES = 5;
 export const HINT_AFTER_TRIES = 2;
-export const PERFECT_DISTANCE_KM = 25;
+// Keep in sync with PERFECT_DISTANCE_KM in geo.js (a test checks they match).
+export const PERFECT_DISTANCE_KM = 100;
 export const MAX_SCORE_PER_QUESTION = 5000;
 export const MAX_TOTAL_SCORE = TOTAL_QUESTIONS * MAX_SCORE_PER_QUESTION;
 

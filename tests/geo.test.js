@@ -8,9 +8,10 @@ import {
   contrastTextColor,
   pickScaleBar,
   SCALE_BAR_DISTANCES_KM,
+  PERFECT_DISTANCE_KM as GEO_PERFECT_KM,
 } from '../src/geo.js';
 import { LOCATIONS, VALID_CONTINENTS, pickLocations } from '../src/locations.js';
-import { GameState } from '../src/game.js';
+import { GameState, PERFECT_DISTANCE_KM as GAME_PERFECT_KM } from '../src/game.js';
 import {
   INTRO_SEEN_KEY,
   hasSeenIntro,
@@ -83,9 +84,15 @@ test('scoreForDistance: score(0) === 5000', () => {
   assert(s === 5000, `Expected 5000, got ${s}`);
 });
 
-test('scoreForDistance: score(10) === 5000 (< 25km bonus)', () => {
+test('scoreForDistance: score(10) and score(99) === 5000 (< 100km bonus)', () => {
   const s = scoreForDistance(10);
   assert(s === 5000, `Expected 5000, got ${s}`);
+  assert(scoreForDistance(99) === 5000, 'score(99) should be 5000');
+  assert(scoreForDistance(150) < 5000, 'score(150) should be below 5000');
+});
+
+test('PERFECT_DISTANCE_KM: geo.js and game.js agree (100km)', () => {
+  assert(GEO_PERFECT_KM === 100 && GAME_PERFECT_KM === 100, `geo=${GEO_PERFECT_KM} game=${GAME_PERFECT_KM}`);
 });
 
 test('scoreForDistance: score(2000) ≈ 1839', () => {
@@ -228,7 +235,7 @@ test('locations: every location has a valid Korean continent from the 6 continen
   assert(seen.size === 6, `Expected all 6 continents represented, got ${seen.size}`);
 });
 
-test('GameState: ignores guesses before sceneReady, scores best try, ends early under 25km', () => {
+test('GameState: ignores guesses before sceneReady, scores best try, ends early under 100km', () => {
   const game = new GameState();
   const sample = LOCATIONS.slice(0, 5);
   game.startNewGame(sample);
@@ -240,7 +247,7 @@ test('GameState: ignores guesses before sceneReady, scores best try, ends early 
   assert(r1 !== null && !r1.questionOver, 'First far guess should continue');
 
   const r2 = game.submitGuess({ lat: sample[0].lat + 0.05, lng: sample[0].lng });
-  assert(r2 !== null && r2.questionOver && r2.currentBestScore === 5000, 'Guess < 25km should end question with 5000');
+  assert(r2 !== null && r2.questionOver && r2.currentBestScore === 5000, 'Guess < 100km should end question with 5000');
   assert(game.continentHint === null, 'Hint should not reveal when question ends on 2nd guess');
   assert(game.submitGuess({ lat: 0, lng: 0 }) === null, 'Should ignore after questionOver');
 });

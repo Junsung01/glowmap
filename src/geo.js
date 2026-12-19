@@ -36,13 +36,15 @@ export function haversineKm(a, b) {
 
 /**
  * 거리(km)에 따른 점수(0~5000)를 계산합니다.
- * 25km 미만이면 만점(5000), 그 이상은 5000 * exp(-km / 2000) 반올림.
+ * PERFECT_DISTANCE_KM(100km) 미만이면 만점(5000), 그 이상은 5000 * exp(-km / 2000) 반올림.
  * @param {number} km
  * @returns {number}
  */
+export const PERFECT_DISTANCE_KM = 100;
+
 export function scoreForDistance(km) {
   const d = Math.max(0, km);
-  if (d < 25) return 5000;
+  if (d < PERFECT_DISTANCE_KM) return 5000;
   return Math.round(5000 * Math.exp(-d / 2000));
 }
 

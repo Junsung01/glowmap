@@ -42,13 +42,13 @@ export const GOOGLE_MAPS_API_KEY = 'YOUR_API_KEY_HERE';
   - 클릭할 때마다 정답까지의 거리에 따라 클릭한 지점 반경 1,000km 이내의 해당 국가 영역과 마커가 색칠됩니다 (7,000km 이상은 흰색 `#fff0f0`, 1,500km 안쪽은 진한 빨강, 가까울수록 짙은 암적색 `#67000d`).
   - 작은 나라는 전체가 칠해지고, 큰 나라는 클릭한 주변 영역만 칠해지며, 원이 겹칠 때는 더 가까운 추측의 색상이 위에 표시됩니다.
   - 바다를 클릭하면 마커만 표시됩니다.
-- 추측 거리가 **25km 미만**이면 즉시 만점(5,000점)으로 해당 문제가 종료됩니다.
+- 추측 거리가 **100km 미만**이면 즉시 만점(5,000점)으로 해당 문제가 종료됩니다.
 - **2번 추측** 후에도 문제가 끝나지 않으면 점수 감점 없이 대륙 힌트가 공개됩니다.
 - 문제 점수는 시도 중 **가장 가까웠던 추측(최고 점수)** 으로 결정됩니다.
 
 ### 점수 계산식
 
-$$\text{score}(d) = \begin{cases} 5000 & \text{if } d < 25\text{ km} \\ \operatorname{round}\!\left(5000 \cdot e^{-d / 2000}\right) & \text{if } d \ge 25\text{ km} \end{cases}$$
+$$\text{score}(d) = \begin{cases} 5000 & \text{if } d < 100\text{ km} \\ \operatorname{round}\!\left(5000 \cdot e^{-d / 2000}\right) & \text{if } d \ge 100\text{ km} \end{cases}$$
 
 - 문제당 최대 점수: **5,000점**
 - 게임 전체 최대 점수 (5문제): **25,000점**
