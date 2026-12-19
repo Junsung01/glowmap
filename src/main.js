@@ -2,6 +2,7 @@ import { contrastTextColor } from './geo.js';
 import { pickLocations } from './locations.js';
 import { SceneViewer } from './scene.js';
 import { WorldMap } from './worldmap.js';
+import { shouldShowIntroOnLoad, markIntroSeen } from './intro.js';
 import {
   GameState,
   TOTAL_QUESTIONS,
@@ -11,6 +12,9 @@ import {
 
 const els = {
   modeBadge: document.getElementById('mode-badge'),
+  helpBtn: document.getElementById('help-btn'),
+  introModal: document.getElementById('intro-modal'),
+  introStartBtn: document.getElementById('intro-start-btn'),
   hudQuestion: document.getElementById('hud-question'),
   hudTries: document.getElementById('hud-tries'),
   hudBest: document.getElementById('hud-best'),
@@ -45,6 +49,27 @@ const sceneViewer = new SceneViewer(els.sceneContainer, {
 const worldMap = new WorldMap(els.mapContainer, {
   onGuess: handleMapGuess,
 });
+
+let isIntroOpen = false;
+
+function syncMapEnabled() {
+  worldMap.setEnabled(game.canGuess && !isIntroOpen);
+}
+
+function openIntro() {
+  isIntroOpen = true;
+  els.introModal.hidden = false;
+  syncMapEnabled();
+  els.introStartBtn.focus();
+}
+
+function closeIntro() {
+  if (!isIntroOpen) return;
+  isIntroOpen = false;
+  els.introModal.hidden = true;
+  markIntroSeen();
+  syncMapEnabled();
+}
 
 function formatNumber(n) {
   return Math.round(n).toLocaleString('ko-KR');
@@ -159,6 +184,7 @@ function showFinalResults() {
 }
 
 function handleMapGuess(payload) {
+  if (isIntroOpen) return;
   const result = game.submitGuess(payload);
   if (!result) return;
 
@@ -168,7 +194,7 @@ function handleMapGuess(payload) {
   renderGuessList();
 
   if (result.questionOver && result.questionSummary) {
-    worldMap.setEnabled(false);
+    syncMapEnabled();
     els.mapHint.textContent = '초록색 별이 실제 정답 위치입니다.';
     worldMap.revealAnswer({
       answer: result.questionSummary.answer,
@@ -182,7 +208,7 @@ async function loadCurrentQuestion() {
   const loc = game.currentLocation;
   if (!loc) return;
 
-  worldMap.setEnabled(false);
+  syncMapEnabled();
   worldMap.resetQuestion();
   els.revealBanner.hidden = true;
   els.sceneLoading.hidden = false;
@@ -196,7 +222,7 @@ async function loadCurrentQuestion() {
 
   els.sceneLoading.hidden = true;
   game.setSceneReady({ lat: loaded.lat, lng: loaded.lng });
-  worldMap.setEnabled(true);
+  syncMapEnabled();
   els.mapHint.textContent = '지도를 클릭해 위치를 추측하세요. (드래그로 이동, 휠로 확대/축소)';
 }
 
@@ -207,10 +233,30 @@ function startNewGame() {
   loadCurrentQuestion();
 }
 
+els.helpBtn.addEventListener('click', () => {
+  openIntro();
+});
+
+els.introStartBtn.addEventListener('click', () => {
+  closeIntro();
+});
+
+els.introModal.addEventListener('click', (e) => {
+  if (e.target === els.introModal) {
+    closeIntro();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && isIntroOpen) {
+    closeIntro();
+  }
+});
+
 els.revealNextBtn.addEventListener('click', () => {
   const next = game.advance();
   if (next.gameOver) {
-    worldMap.setEnabled(false);
+    syncMapEnabled();
     showFinalResults();
   } else {
     loadCurrentQuestion();
@@ -222,9 +268,14 @@ els.restartBtn.addEventListener('click', () => {
 });
 
 async function bootstrap() {
+  if (shouldShowIntroOnLoad()) {
+    openIntro();
+  }
+
   try {
     els.mapHint.textContent = '세계 지도를 불러오는 중입니다...';
     await worldMap.init();
+    syncMapEnabled();
     startNewGame();
   } catch (err) {
     console.error(err);

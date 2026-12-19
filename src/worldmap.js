@@ -1,4 +1,4 @@
-import { contrastTextColor } from './geo.js';
+import { contrastTextColor, haversineKm, pickScaleBar } from './geo.js';
 
 const WORLD_ATLAS_URL =
   'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
@@ -160,6 +160,21 @@ export class WorldMap {
       }
     });
     this.containerEl.appendChild(controls);
+
+    // 거리 축척 막대 (좌측 하단, pointer-events: none)
+    this.scaleBarEl = document.createElement('div');
+    this.scaleBarEl.className = 'map-scale-bar';
+    this.scaleBarEl.setAttribute('aria-hidden', 'true');
+    this.scaleBarEl.innerHTML = `
+      <div class="map-scale-header">
+        <span class="map-scale-label"></span>
+        <span class="map-scale-note">(지도 중앙 위도 기준)</span>
+      </div>
+      <div class="map-scale-line"></div>
+    `;
+    this.scaleLabelEl = this.scaleBarEl.querySelector('.map-scale-label');
+    this.scaleLineEl = this.scaleBarEl.querySelector('.map-scale-line');
+    this.containerEl.appendChild(this.scaleBarEl);
   }
 
   _setupZoom() {
@@ -321,6 +336,30 @@ export class WorldMap {
     this._applyZoomScale();
   }
 
+  _updateScaleBar() {
+    if (!this.projection || !this.scaleBarEl || !this.width || !this.height) return;
+
+    const k = this.currentTransform?.k || 1;
+    const [px, py] = this.currentTransform.invert([this.width / 2, this.height / 2]);
+    const center = this.projection.invert([px, py]);
+    if (!center || !Number.isFinite(center[1])) return;
+
+    const lat = Math.max(-82, Math.min(82, center[1]));
+    const p1 = this.projection([0, lat]);
+    const p2 = this.projection([1, lat]);
+    if (!p1 || !p2 || !Number.isFinite(p1[0]) || !Number.isFinite(p2[0])) return;
+
+    const screenDx = Math.abs(p2[0] - p1[0]) * k;
+    const groundKm = haversineKm({ lat, lng: 0 }, { lat, lng: 1 });
+    if (!Number.isFinite(groundKm) || groundKm <= 0) return;
+
+    const picked = pickScaleBar(screenDx / groundKm, 60, 140);
+    if (!picked) return;
+
+    this.scaleLabelEl.textContent = `${picked.km.toLocaleString('ko-KR')} km`;
+    this.scaleLineEl.style.width = `${picked.widthPx}px`;
+  }
+
   _applyZoomScale() {
     const k = this.currentTransform?.k || 1;
 
@@ -389,6 +428,8 @@ export class WorldMap {
       const y = +g.attr('data-y');
       g.attr('transform', `translate(${x}, ${y}) scale(${1 / k})`);
     });
+
+    this._updateScaleBar();
   }
 
   _renderMarkers() {

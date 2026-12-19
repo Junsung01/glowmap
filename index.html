@@ -17,6 +17,17 @@
         <span id="mode-badge" class="mode-badge" data-mode="loading">
           장면 모드 확인 중...
         </span>
+        <button
+          id="help-btn"
+          type="button"
+          class="help-btn"
+          title="게임 방법"
+          aria-label="게임 방법"
+          aria-haspopup="dialog"
+          aria-controls="intro-modal"
+        >
+          ?
+        </button>
       </div>
 
       <div class="hud" aria-label="게임 현황">
@@ -69,7 +80,7 @@
             2번 추측 후 대륙 힌트가 공개됩니다.
           </div>
           <p id="guess-empty" class="guess-empty">
-            오른쪽 세계 지도에서 이곳이 어디인지 클릭해 보세요.
+            세계 지도에서 이곳이 어디인지 클릭해 보세요.
           </p>
           <ul id="guess-list" class="guess-list"></ul>
         </div>
@@ -79,7 +90,10 @@
         <div class="map-toolbar">
           <span id="map-hint" class="map-hint">세계 지도를 준비하는 중...</span>
           <div class="color-legend" aria-label="거리별 색상 범례">
-            <span>3000km+</span>
+            <span
+              class="legend-label-tip"
+              title="3,000km ≈ 서울–하노이(약 2,700km)보다 조금 더 먼 거리"
+            >3000km+</span>
             <span class="legend-bar" aria-hidden="true"></span>
             <span>가까움</span>
           </div>
@@ -87,6 +101,74 @@
         <div id="worldmap-container" class="worldmap-container"></div>
       </section>
     </main>
+
+    <div
+      id="intro-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="intro-heading"
+      hidden
+    >
+      <div class="modal-card intro-modal-card">
+        <div class="modal-header intro-modal-header">
+          <p class="modal-eyebrow">게임 방법</p>
+          <h2 id="intro-heading">Glowmap</h2>
+          <p class="intro-subtitle">위성사진 속 이곳은 지구의 어디일까요?</p>
+        </div>
+
+        <div class="intro-body">
+          <ol class="intro-steps">
+            <li>
+              <span class="intro-step-num" aria-hidden="true">1</span>
+              <div class="intro-step-text">
+                위성사진을 보고 장소를 추리하세요. (확대/이동 가능)
+              </div>
+            </li>
+            <li>
+              <span class="intro-step-num" aria-hidden="true">2</span>
+              <div class="intro-step-text">
+                세계 지도에서 위치를 클릭하세요.
+              </div>
+            </li>
+            <li>
+              <span class="intro-step-num" aria-hidden="true">3</span>
+              <div class="intro-step-text">
+                <div>
+                  가까울수록 클릭한 나라가 진한 빨강으로 물들어요. 3000km 이상 떨어지면 거의 흰색이에요.
+                </div>
+                <div class="color-legend intro-legend" aria-label="거리별 색상 범례">
+                  <span
+                    class="legend-label-tip"
+                    title="3,000km ≈ 서울–하노이(약 2,700km)보다 조금 더 먼 거리"
+                  >3000km+</span>
+                  <span class="legend-bar" aria-hidden="true"></span>
+                  <span>가까움</span>
+                </div>
+              </div>
+            </li>
+            <li>
+              <span class="intro-step-num" aria-hidden="true">4</span>
+              <div class="intro-step-text">
+                문제당 기회 5번, 가장 가까운 추측이 점수가 됩니다 (최대 5,000점). 2번 추측 후 대륙 힌트가 공개돼요. 25km 이내면 바로 정답!
+              </div>
+            </li>
+            <li>
+              <span class="intro-step-num" aria-hidden="true">5</span>
+              <div class="intro-step-text">
+                총 5문제, 만점 25,000점.
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div class="modal-actions">
+          <button id="intro-start-btn" type="button" class="btn-primary btn-large">
+            시작하기
+          </button>
+        </div>
+      </div>
+    </div>
 
     <div
       id="result-modal"

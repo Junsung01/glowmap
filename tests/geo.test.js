@@ -2,9 +2,17 @@ import {
   haversineKm,
   scoreForDistance,
   colorForDistance,
+  pickScaleBar,
+  SCALE_BAR_DISTANCES_KM,
 } from '../src/geo.js';
 import { LOCATIONS, VALID_CONTINENTS, pickLocations } from '../src/locations.js';
 import { GameState } from '../src/game.js';
+import {
+  INTRO_SEEN_KEY,
+  hasSeenIntro,
+  markIntroSeen,
+  shouldShowIntroOnLoad,
+} from '../src/intro.js';
 
 const results = [];
 
@@ -119,6 +127,23 @@ test('colorForDistance: red channel is never below green channel', () => {
   }
 });
 
+// --- pickScaleBar tests ---
+test('pickScaleBar: chooses nice round distances within 60-140px and shrinks on zoom-in', () => {
+  const validKm = new Set(SCALE_BAR_DISTANCES_KM);
+  const worldScale = pickScaleBar(0.023);
+  const europeScale = pickScaleBar(0.11);
+  const deepScale = pickScaleBar(0.45);
+
+  for (const s of [worldScale, europeScale, deepScale]) {
+    assert(s !== null, 'Expected non-null scale result');
+    assert(validKm.has(s.km), `Expected nice round km, got ${s.km}`);
+    assert(s.widthPx >= 60 && s.widthPx <= 140, `Expected 60..140px, got ${s.widthPx}`);
+  }
+  assert(europeScale.km < worldScale.km, `Expected europe (${europeScale.km}) < world (${worldScale.km})`);
+  assert(deepScale.km < europeScale.km, `Expected deep (${deepScale.km}) < europe (${europeScale.km})`);
+  assert(pickScaleBar(0) === null && pickScaleBar(-5) === null && pickScaleBar(NaN) === null, 'Invalid pxPerKm returns null');
+});
+
 // --- locations & game state sanity tests ---
 test('locations: at least 40 curated locations and pickLocations(5) returns 5 distinct', () => {
   assert(LOCATIONS.length >= 40, `Expected >= 40 locations, got ${LOCATIONS.length}`);
@@ -189,6 +214,23 @@ test('GameState: exposes continent hint only after 2 non-winning guesses and res
   // Resets on next question
   game.advance();
   assert(game.continentHint === null, 'Hint resets to null when next question starts');
+});
+
+test('intro: shows on first visit and persists dismissal under glowmap.introSeen', () => {
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+
+  assert(INTRO_SEEN_KEY === 'glowmap.introSeen', `Unexpected key: ${INTRO_SEEN_KEY}`);
+  assert(!hasSeenIntro(mockStorage), 'Fresh storage should not have seen intro');
+  assert(shouldShowIntroOnLoad(mockStorage), 'Fresh visit should show intro modal');
+
+  markIntroSeen(mockStorage);
+  assert(mem.get('glowmap.introSeen') === '1', 'Should store glowmap.introSeen');
+  assert(hasSeenIntro(mockStorage), 'Returning storage should have seen intro');
+  assert(!shouldShowIntroOnLoad(mockStorage), 'Returning visit should skip intro modal');
 });
 
 // --- render output ---

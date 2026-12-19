@@ -56,6 +56,51 @@ export function colorForDistance(km) {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
+export const SCALE_BAR_DISTANCES_KM = [
+  10, 20, 50, 100, 200, 500, 1000, 2000, 3000, 5000, 10000,
+];
+
+/**
+ * 현재 화면의 km당 픽셀 수(pxPerKm)에 맞는 깔끔한 축척 막대 거리(km)와 너비(px)를 고릅니다.
+ * @param {number} pxPerKm
+ * @param {number} [minPx=60]
+ * @param {number} [maxPx=140]
+ * @returns {{ km: number, widthPx: number } | null}
+ */
+export function pickScaleBar(pxPerKm, minPx = 60, maxPx = 140) {
+  if (!Number.isFinite(pxPerKm) || pxPerKm <= 0) return null;
+
+  const targetPx = (minPx + maxPx) / 2;
+  const inRange = [];
+
+  for (const km of SCALE_BAR_DISTANCES_KM) {
+    const widthPx = km * pxPerKm;
+    if (widthPx >= minPx && widthPx <= maxPx) {
+      inRange.push({ km, widthPx });
+    }
+  }
+
+  if (inRange.length > 0) {
+    inRange.sort(
+      (a, b) => Math.abs(a.widthPx - targetPx) - Math.abs(b.widthPx - targetPx)
+    );
+    return { km: inRange[0].km, widthPx: Math.round(inRange[0].widthPx) };
+  }
+
+  // 극단적 줌/화면 너비에서는 목표 범위에 가장 가까운 후보를 선택합니다.
+  let best = null;
+  let bestDiff = Infinity;
+  for (const km of SCALE_BAR_DISTANCES_KM) {
+    const widthPx = km * pxPerKm;
+    const diff = widthPx < minPx ? minPx - widthPx : widthPx - maxPx;
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = { km, widthPx: Math.max(24, Math.min(maxPx, Math.round(widthPx))) };
+    }
+  }
+  return best;
+}
+
 /**
  * 배경색(#rrggbb)에 대비되는 텍스트 색상을 반환합니다.
  * @param {string} hexColor
