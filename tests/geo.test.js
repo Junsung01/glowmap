@@ -11,6 +11,7 @@ import {
   PERFECT_DISTANCE_KM as GEO_PERFECT_KM,
 } from '../src/geo.js';
 import { LOCATIONS, VALID_CONTINENTS, pickLocations } from '../src/locations.js';
+import { classifyWheel } from '../src/worldmap.js';
 import { GameState, PERFECT_DISTANCE_KM as GAME_PERFECT_KM } from '../src/game.js';
 import {
   INTRO_SEEN_KEY,
@@ -196,6 +197,30 @@ test('pickScaleBar: chooses nice round distances within 60-140px and shrinks on 
   assert(europeScale.km < worldScale.km, `Expected europe (${europeScale.km}) < world (${worldScale.km})`);
   assert(deepScale.km < europeScale.km, `Expected deep (${deepScale.km}) < europe (${europeScale.km})`);
   assert(pickScaleBar(0) === null && pickScaleBar(-5) === null && pickScaleBar(NaN) === null, 'Invalid pxPerKm returns null');
+});
+
+// --- classifyWheel tests ---
+test('classifyWheel: distinguishes trackpad pinch, trackpad pan, and mouse wheel zoom', () => {
+  assert(
+    classifyWheel({ ctrlKey: true, deltaMode: 0, deltaX: 0, deltaY: -20 }) === 'pinch',
+    'ctrlKey wheel should classify as pinch'
+  );
+  assert(
+    classifyWheel({ ctrlKey: false, deltaMode: 1, deltaX: 0, deltaY: 3 }) === 'zoom',
+    'deltaMode 1 (line) should classify as zoom'
+  );
+  assert(
+    classifyWheel({ ctrlKey: false, deltaMode: 0, deltaX: 0, deltaY: 100 }) === 'zoom',
+    'integer large deltaY with deltaX=0 should classify as zoom'
+  );
+  assert(
+    classifyWheel({ ctrlKey: false, deltaMode: 0, deltaX: 3.5, deltaY: -12.25 }) === 'pan',
+    'fractional deltaX/deltaY should classify as pan'
+  );
+  assert(
+    classifyWheel({ ctrlKey: false, deltaMode: 0, deltaX: 0, deltaY: 4 }) === 'pan',
+    'small deltaY should classify as pan'
+  );
 });
 
 // --- locations & game state sanity tests ---

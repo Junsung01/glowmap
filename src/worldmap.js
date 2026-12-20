@@ -53,6 +53,32 @@ function starPath(outerR, innerR) {
   return `M${pts.join('L')}Z`;
 }
 
+/**
+ * wheel 이벤트를 트랙패드 핀치('pinch'), 트랙패드 두 손가락 스크롤('pan'),
+ * 마우스 휠('zoom')으로 분류합니다.
+ * @param {{ ctrlKey?: boolean, deltaMode?: number, deltaX?: number, deltaY?: number }} event
+ * (geo.js가 아닌 이 파일에 둡니다: 배포 직후 브라우저 캐시에 옛 geo.js가 남아 있어도
+ * 새 export 누락으로 모듈 로딩이 깨지지 않도록.)
+ * @returns {'pinch' | 'pan' | 'zoom'}
+ */
+export function classifyWheel(event) {
+  if (event?.ctrlKey) return 'pinch';
+  const deltaMode = event?.deltaMode || 0;
+  if (deltaMode !== 0) return 'zoom';
+
+  const dx = event?.deltaX || 0;
+  const dy = event?.deltaY || 0;
+  const absY = Math.abs(dy);
+  const isNearInteger = Math.abs(absY - Math.round(absY)) < 1e-6;
+  if (dx === 0 && absY >= 50 && isNearInteger) {
+    return 'zoom';
+  }
+  return 'pan';
+}
+
+// 트랙패드 스크롤 도중에는 빠른 스와이프가 마우스 휠처럼 보여도 계속 이동으로 처리합니다.
+const WHEEL_PAN_LATCH_MS = 200;
+
 export class WorldMap {
   /**
    * @param {HTMLElement} containerEl
@@ -216,6 +242,45 @@ export class WorldMap {
       });
 
     this.svg.call(this.zoomBehavior);
+    // d3 기본 휠 확대/축소를 끄고 트랙패드(두 손가락 팬, 핀치 줌)와 마우스 휠을 구분 처리합니다.
+    this.svg.on('wheel.zoom', null);
+    this.svg.node().addEventListener('wheel', (e) => this._handleWheel(e), {
+      passive: false,
+    });
+  }
+
+  _handleWheel(event) {
+    event.preventDefault();
+    if (!this.zoomBehavior || !this.svg) return;
+
+    const d3 = window.d3;
+    let kind = classifyWheel(event);
+    const now = performance.now();
+    if (kind === 'zoom' && event.deltaMode === 0 && now - (this._lastWheelPanAt || -Infinity) < WHEEL_PAN_LATCH_MS) {
+      kind = 'pan';
+    }
+    if (kind === 'pan') this._lastWheelPanAt = now;
+
+    if (kind === 'pan') {
+      const k = this.currentTransform?.k || 1;
+      const dx = -(event.deltaX || 0) / k;
+      const dy = -(event.deltaY || 0) / k;
+      if (dx !== 0 || dy !== 0) {
+        this.zoomBehavior.translateBy(this.svg, dx, dy);
+      }
+      return;
+    }
+
+    const point = d3.pointer(event, this.svg.node());
+    const dy = event.deltaY || 0;
+    if (dy === 0) return;
+
+    const factor =
+      kind === 'pinch'
+        ? Math.pow(2, -dy * 0.01)
+        : Math.pow(2, -dy * (event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002));
+
+    this.zoomBehavior.scaleBy(this.svg, factor, point);
   }
 
   _bindClick() {
