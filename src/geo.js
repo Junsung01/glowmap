@@ -1,7 +1,7 @@
 const EARTH_RADIUS_KM = 6371.0088;
 const DEG_TO_RAD = Math.PI / 180;
 export const KM_PER_DEGREE = EARTH_RADIUS_KM * DEG_TO_RAD; // ≈ 111.195 km/deg
-export const GLOW_RADIUS_KM = 1000;
+export const GLOW_RADIUS_KM = 300;
 
 /**
  * 지표면 거리(km)를 지오데식 각도(도, degrees)로 변환합니다.

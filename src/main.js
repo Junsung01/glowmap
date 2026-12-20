@@ -109,7 +109,7 @@ function isTouchInput() {
 function readyMapHintText() {
   return isTouchInput()
     ? '탭해서 추측 · 두 손가락으로 확대'
-    : '지도를 클릭해 위치를 추측하세요. (드래그·두 손가락 스크롤로 이동, 핀치·휠로 확대/축소)';
+    : '클릭해서 추측 · 드래그·두 손가락으로 이동 · 핀치·휠로 확대';
 }
 
 function formatNumber(n) {

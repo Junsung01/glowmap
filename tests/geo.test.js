@@ -74,8 +74,8 @@ test('kmToDegrees: converts km to geodesic degrees accurately', () => {
   assert(kmToDegrees(0) === 0, 'Expected 0 deg for 0 km');
   assert(Math.abs(kmToDegrees(111.195) - 1) < 0.001, `Expected ~1 deg, got ${kmToDegrees(111.195)}`);
   assert(
-    GLOW_RADIUS_KM === 1000 && Math.abs(kmToDegrees(GLOW_RADIUS_KM) - 8.9932) < 0.01,
-    `Expected ~8.993 deg for 1000km, got ${kmToDegrees(GLOW_RADIUS_KM)}`
+    GLOW_RADIUS_KM === 300 && Math.abs(kmToDegrees(1000) - 8.9932) < 0.01,
+    `Expected radius 300 and ~8.993 deg for 1000km, got ${GLOW_RADIUS_KM}, ${kmToDegrees(1000)}`
   );
 });
 
