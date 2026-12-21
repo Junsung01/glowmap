@@ -11,6 +11,18 @@ import {
   PERFECT_DISTANCE_KM as GEO_PERFECT_KM,
 } from '../src/geo.js';
 import { LOCATIONS, VALID_CONTINENTS, pickLocations } from '../src/locations.js';
+import {
+  LANDMARKS,
+  ALLOWED_LICENSE_PATTERN,
+  pickLandmarks,
+} from '../src/landmarks.js';
+import {
+  GAME_MODES,
+  MODE_STORAGE_KEY,
+  loadSavedMode,
+  saveMode,
+  oppositeMode,
+} from '../src/mode.js';
 import { classifyWheel } from '../src/worldmap.js';
 import { GameState, PERFECT_DISTANCE_KM as GAME_PERFECT_KM } from '../src/game.js';
 import {
@@ -327,6 +339,104 @@ test('intro: shows on first visit and persists dismissal under glowmap.introSeen
   assert(mem.get('glowmap.introSeen') === '1', 'Should store glowmap.introSeen');
   assert(hasSeenIntro(mockStorage), 'Returning storage should have seen intro');
   assert(!shouldShowIntroOnLoad(mockStorage), 'Returning visit should skip intro modal');
+});
+
+// --- landmarks & mode tests ---
+test('landmarks: 140-170 entries, required fields, allowed licenses only, unique names, valid continents/coords', () => {
+  assert(
+    LANDMARKS.length >= 140 && LANDMARKS.length <= 170,
+    `Expected 140..170 landmarks, got ${LANDMARKS.length}`
+  );
+  const validContinents = new Set(VALID_CONTINENTS);
+  const seenNames = new Set();
+  const seenContinents = new Set();
+  const seenCountries = new Set();
+  const requiredStrFields = [
+    'name',
+    'country',
+    'continent',
+    'img',
+    'file',
+    'author',
+    'license',
+    'licenseUrl',
+    'sourceUrl',
+  ];
+
+  for (const item of LANDMARKS) {
+    for (const field of requiredStrFields) {
+      assert(
+        typeof item[field] === 'string' && item[field].trim().length > 0,
+        `Missing or empty "${field}" for ${item.name || '(unnamed)'}`
+      );
+    }
+    assert(!seenNames.has(item.name), `Duplicate landmark name: ${item.name}`);
+    seenNames.add(item.name);
+    seenCountries.add(item.country);
+
+    assert(
+      validContinents.has(item.continent),
+      `Invalid continent "${item.continent}" for ${item.name}`
+    );
+    seenContinents.add(item.continent);
+
+    assert(
+      Number.isFinite(item.lat) && item.lat >= -90 && item.lat <= 90,
+      `Invalid lat ${item.lat} for ${item.name}`
+    );
+    assert(
+      Number.isFinite(item.lng) && item.lng >= -180 && item.lng <= 180,
+      `Invalid lng ${item.lng} for ${item.name}`
+    );
+    assert(
+      ALLOWED_LICENSE_PATTERN.test(item.license),
+      `Disallowed license "${item.license}" for ${item.name}`
+    );
+    assert(
+      !/\b(NC|ND|GFDL|FAL|KOGL|FAIR)\b/i.test(item.license),
+      `Forbidden license token in "${item.license}" for ${item.name}`
+    );
+    assert(
+      item.img.startsWith('https://upload.wikimedia.org/'),
+      `Expected upload.wikimedia.org img URL for ${item.name}, got ${item.img}`
+    );
+    assert(
+      item.sourceUrl.startsWith('https://commons.wikimedia.org/'),
+      `Expected commons.wikimedia.org sourceUrl for ${item.name}, got ${item.sourceUrl}`
+    );
+    assert(
+      !/<[^>]+>/.test(item.author),
+      `Unstripped HTML in author "${item.author}" for ${item.name}`
+    );
+  }
+
+  assert(seenContinents.size === 6, `Expected all 6 continents, got ${seenContinents.size}`);
+  assert(seenCountries.size >= 45, `Expected >= 45 countries, got ${seenCountries.size}`);
+
+  const picked = pickLandmarks(5);
+  assert(picked.length === 5, `Expected 5 picked landmarks, got ${picked.length}`);
+  assert(new Set(picked.map((x) => x.name)).size === 5, 'Expected 5 distinct picked landmarks');
+});
+
+test('mode: persists selected mode under glowmap.mode and defaults to satellite', () => {
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+
+  assert(MODE_STORAGE_KEY === 'glowmap.mode', `Unexpected key: ${MODE_STORAGE_KEY}`);
+  assert(loadSavedMode(mockStorage) === GAME_MODES.SATELLITE, 'Default mode should be satellite');
+
+  saveMode(GAME_MODES.LANDMARK, mockStorage);
+  assert(mem.get('glowmap.mode') === 'landmark', 'Should store landmark mode');
+  assert(loadSavedMode(mockStorage) === GAME_MODES.LANDMARK, 'Should load saved landmark mode');
+
+  mem.set('glowmap.mode', 'invalid-mode');
+  assert(loadSavedMode(mockStorage) === GAME_MODES.SATELLITE, 'Invalid value falls back to satellite');
+
+  assert(oppositeMode(GAME_MODES.SATELLITE) === GAME_MODES.LANDMARK, 'Opposite of satellite is landmark');
+  assert(oppositeMode(GAME_MODES.LANDMARK) === GAME_MODES.SATELLITE, 'Opposite of landmark is satellite');
 });
 
 // --- render output ---

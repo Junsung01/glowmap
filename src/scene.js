@@ -100,32 +100,44 @@ export class SceneViewer {
     this.containerEl = containerEl;
     this.onModeChange = options.onModeChange || (() => {});
     this.leafletMap = null;
+    this.tileLayer = null;
     this.panorama = null;
     this.svHostEl = null;
     this.leafletHostEl = null;
     this.loadToken = 0;
     this.resizeObserver = null;
+    this._invalidateTimer = null;
   }
 
   _observeResize() {
     if (this.resizeObserver || typeof ResizeObserver === 'undefined') return;
     this.resizeObserver = new ResizeObserver(() => {
-      if (this.leafletMap) {
-        this.leafletMap.invalidateSize();
+      if (this.leafletMap && !this.containerEl.hidden && this.containerEl.offsetHeight > 0) {
+        this.leafletMap.invalidateSize({ pan: false, animate: false });
       }
     });
     this.resizeObserver.observe(this.containerEl);
   }
 
   _clearHosts() {
+    if (this._invalidateTimer !== null) {
+      clearTimeout(this._invalidateTimer);
+      this._invalidateTimer = null;
+    }
     if (this.leafletMap) {
       this.leafletMap.remove();
       this.leafletMap = null;
     }
+    this.tileLayer = null;
     this.panorama = null;
     this.svHostEl = null;
     this.leafletHostEl = null;
     this.containerEl.innerHTML = '';
+  }
+
+  clear() {
+    this.loadToken += 1;
+    this._clearHosts();
   }
 
   _renderSatellite(loc, label) {
@@ -136,10 +148,20 @@ export class SceneViewer {
       return { lat: loc.lat, lng: loc.lng, mode: 'satellite' };
     }
 
-    const initialZoom = defaultSatelliteZoom();
+    // 컨테이너가 숨겨져 있었다면 먼저 표시하고 레이아웃 크기를 확정합니다.
+    this.containerEl.hidden = false;
+    void this.containerEl.offsetHeight;
 
-    // 기존 Street View가 있었거나 Leaflet 인스턴스가 없으면 새로 생성합니다.
-    if (!this.leafletMap || !this.leafletHostEl) {
+    const initialZoom = defaultSatelliteZoom();
+    const token = this.loadToken;
+
+    // 기존 Street View가 있었거나 Leaflet 인스턴스/호스트가 없거나 분리되었으면 새로 생성합니다.
+    if (
+      !this.leafletMap ||
+      !this.leafletHostEl ||
+      !this.leafletHostEl.isConnected ||
+      this.leafletHostEl.parentNode !== this.containerEl
+    ) {
       this._clearHosts();
       this.leafletHostEl = document.createElement('div');
       this.leafletHostEl.className = 'scene-canvas';
@@ -159,7 +181,7 @@ export class SceneViewer {
       // Leaflet 1.9.4의 detectRetina는 tileSize를 128로 줄이고 zoomOffset을 +1 하며
       // options.maxZoom을 1 감소시킵니다. 따라서 maxZoom: 19, maxNativeZoom: 18을 주면
       // 플레이어 줌 범위(14~18)를 그대로 유지하면서 z15~z19 고해상도 타일을 요청합니다.
-      window.L.tileLayer(ESRI_SATELLITE_URL, {
+      this.tileLayer = window.L.tileLayer(ESRI_SATELLITE_URL, {
         attribution: ESRI_ATTRIBUTION,
         minZoom: 14,
         maxZoom: hiDpi ? 19 : 18,
@@ -170,12 +192,24 @@ export class SceneViewer {
 
     const bounds = computeSatelliteBounds(loc.lat, loc.lng);
     this.leafletMap.setMaxBounds(null);
+    this.leafletMap.invalidateSize({ pan: false, animate: false });
     this.leafletMap.setView([loc.lat, loc.lng], initialZoom, { animate: false });
     this.leafletMap.setMaxBounds(bounds);
 
-    requestAnimationFrame(() => {
-      if (this.leafletMap) this.leafletMap.invalidateSize();
-    });
+    const refreshView = () => {
+      if (!this.leafletMap || token !== this.loadToken || this.containerEl.hidden) return;
+      const prevSize = this.leafletMap.getSize();
+      this.leafletMap.invalidateSize({ pan: false, animate: false });
+      const nextSize = this.leafletMap.getSize();
+      if (prevSize.x === 0 || prevSize.y === 0 || prevSize.x !== nextSize.x || prevSize.y !== nextSize.y) {
+        this.leafletMap.setView([loc.lat, loc.lng], initialZoom, { animate: false });
+        if (this.tileLayer) this.tileLayer.redraw();
+      }
+    };
+
+    requestAnimationFrame(refreshView);
+    if (this._invalidateTimer !== null) clearTimeout(this._invalidateTimer);
+    this._invalidateTimer = window.setTimeout(refreshView, 120);
     this._observeResize();
 
     this.onModeChange({ mode: 'satellite', label });
@@ -183,7 +217,7 @@ export class SceneViewer {
   }
 
   _renderStreetView(maps, panoData) {
-    if (!this.svHostEl || !this.panorama) {
+    if (!this.svHostEl || !this.svHostEl.isConnected || !this.panorama) {
       this._clearHosts();
       this.svHostEl = document.createElement('div');
       this.svHostEl.className = 'scene-canvas';

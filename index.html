@@ -14,9 +14,36 @@
     <header class="topbar">
       <div class="brand-group">
         <h1 class="brand-title">Glowmap</h1>
-        <span id="mode-badge" class="mode-badge" data-mode="loading">
-          장면 모드 확인 중...
-        </span>
+        <div
+          id="mode-toggle"
+          class="mode-toggle"
+          role="group"
+          aria-label="모드 바꾸기"
+          title="모드 바꾸기"
+        >
+          <button
+            id="mode-btn-satellite"
+            type="button"
+            class="mode-toggle-btn is-active"
+            data-mode-switch="satellite"
+            aria-pressed="true"
+            title="모드 바꾸기"
+            aria-label="위성 모드로 바꾸기"
+          >
+            🛰️ 위성
+          </button>
+          <button
+            id="mode-btn-landmark"
+            type="button"
+            class="mode-toggle-btn"
+            data-mode-switch="landmark"
+            aria-pressed="false"
+            title="모드 바꾸기"
+            aria-label="랜드마크 모드로 바꾸기"
+          >
+            🏛️ 랜드마크
+          </button>
+        </div>
         <button
           id="help-btn"
           type="button"
@@ -54,6 +81,7 @@
       <section class="panel scene-panel" aria-label="장면 보기">
         <div class="scene-stage">
           <div id="scene-container" class="scene-container"></div>
+          <div id="photo-container" class="scene-container" hidden></div>
           <div id="scene-loading" class="scene-loading" hidden>
             <div class="spinner" aria-hidden="true"></div>
             <span>장면을 불러오는 중...</span>
@@ -65,6 +93,14 @@
             <div class="reveal-eyebrow">정답 공개</div>
             <div id="reveal-title" class="reveal-title"></div>
             <div id="reveal-meta" class="reveal-meta"></div>
+            <a
+              id="reveal-source-link"
+              class="reveal-source-link"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              hidden
+            >Wikimedia Commons ↗</a>
           </div>
           <button id="next-btn" type="button" class="btn-primary">
             다음 문제
@@ -139,17 +175,49 @@
     >
       <div class="modal-card intro-modal-card">
         <div class="modal-header intro-modal-header">
-          <p class="modal-eyebrow">게임 방법</p>
+          <p id="intro-eyebrow" class="modal-eyebrow">모드 선택</p>
           <h2 id="intro-heading">Glowmap</h2>
-          <p class="intro-subtitle">위성사진 속 이곳은 지구의 어디일까요?</p>
+          <p class="intro-subtitle">사진 속 이곳은 지구의 어디일까요?</p>
         </div>
 
         <div class="intro-body">
-          <ol class="intro-steps">
+          <div class="mode-picker" role="group" aria-label="게임 모드 선택">
+            <button
+              type="button"
+              class="mode-choice"
+              data-mode-choice="satellite"
+              aria-pressed="true"
+            >
+              <span class="mode-choice-title">🛰️ 위성 모드</span>
+              <span class="mode-choice-desc">하늘에서 본 위성사진으로 위치를 추리해요</span>
+            </button>
+            <button
+              type="button"
+              class="mode-choice"
+              data-mode-choice="landmark"
+              aria-pressed="false"
+            >
+              <span class="mode-choice-title">🏛️ 랜드마크 모드</span>
+              <span class="mode-choice-desc">세계 유명 랜드마크 사진을 보고 맞혀요</span>
+            </button>
+          </div>
+
+          <button
+            id="intro-rules-toggle"
+            type="button"
+            class="intro-rules-toggle"
+            aria-expanded="true"
+            aria-controls="intro-rules-section"
+          >
+            게임 방법 보기 ▾
+          </button>
+
+          <div id="intro-rules-section" class="intro-rules-section">
+            <ol class="intro-steps">
             <li>
               <span class="intro-step-num" aria-hidden="true">1</span>
               <div class="intro-step-text">
-                위성사진을 보고 장소를 추리하세요. (확대/이동 가능)
+                위성사진이나 랜드마크 사진을 보고 장소를 추리하세요. (확대 가능)
               </div>
             </li>
             <li>
@@ -194,6 +262,7 @@
               </div>
             </li>
           </ol>
+          </div>
         </div>
 
         <div class="modal-actions">
@@ -236,12 +305,40 @@
           </table>
         </div>
 
-        <div class="modal-actions">
+        <div class="modal-actions modal-actions-row">
           <button id="restart-btn" type="button" class="btn-primary btn-large">
             다시 하기
           </button>
+          <button id="switch-mode-btn" type="button" class="btn-secondary btn-large">
+            다른 모드로 하기
+          </button>
         </div>
       </div>
+    </div>
+
+    <div
+      id="photo-lightbox"
+      class="photo-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="랜드마크 사진 크게 보기"
+      hidden
+    >
+      <button
+        id="photo-lightbox-close"
+        type="button"
+        class="photo-lightbox-close"
+        aria-label="확대 보기 닫기"
+      >
+        ✕
+      </button>
+      <img
+        id="photo-lightbox-img"
+        class="photo-lightbox-img"
+        src=""
+        alt="랜드마크 사진 확대"
+      />
+      <div id="photo-lightbox-attr" class="photo-lightbox-attr"></div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
