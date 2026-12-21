@@ -3,6 +3,7 @@ import { pickLocations } from './locations.js';
 import { LANDMARKS, pickLandmarks } from './landmarks.js';
 import { US_LANDMARKS, pickUsLandmarks } from './usstates.js';
 import { pickUsLocations } from './uslocations.js';
+import { US_FACT_HINT_AFTER_TRIES, usFactHintFor } from './ushints.js';
 import { SceneViewer } from './scene.js';
 import { PhotoSceneViewer } from './photoscene.js';
 import { WorldMap } from './worldmap.js';
@@ -612,6 +613,14 @@ function updateHud() {
   els.hudTotal.textContent = formatNumber(game.totalScore);
 }
 
+function activeUsFactHint() {
+  if (!isUsMap()) return null;
+  const guesses = Array.isArray(game.guesses) ? game.guesses.length : 0;
+  if (guesses < US_FACT_HINT_AFTER_TRIES) return null;
+  const loc = game.currentLocation;
+  return usFactHintFor(loc && loc.state);
+}
+
 function updateHintBanner() {
   if (!hasHintForConfig(activeConfig)) {
     els.continentHint.hidden = true;
@@ -622,9 +631,18 @@ function updateHintBanner() {
   if (hint) {
     els.continentHint.hidden = false;
     els.continentHint.className = 'continent-hint is-revealed';
-    els.continentHint.textContent = isUsMap()
-      ? `💡 힌트: ${hint}`
-      : `💡 힌트: 이곳은 ${hint}에 있습니다.`;
+    if (isUsMap()) {
+      const fact = activeUsFactHint();
+      if (fact) {
+        els.continentHint.textContent = `💡 힌트: ${hint} · ${fact}`;
+      } else if (!game.questionOver) {
+        els.continentHint.textContent = `💡 힌트: ${hint} (${US_FACT_HINT_AFTER_TRIES}번 추측 후 추가 힌트)`;
+      } else {
+        els.continentHint.textContent = `💡 힌트: ${hint}`;
+      }
+    } else {
+      els.continentHint.textContent = `💡 힌트: 이곳은 ${hint}에 있습니다.`;
+    }
   } else if (game.questionOver) {
     els.continentHint.hidden = true;
   } else {
@@ -1330,6 +1348,14 @@ function handleMapGuess(payload) {
       usMap.setHintRegion(result.hintRegion);
     }
     showHintToast(result.continentHint);
+  } else if (
+    !result.questionOver &&
+    isUsMap() &&
+    Array.isArray(game.guesses) &&
+    game.guesses.length === US_FACT_HINT_AFTER_TRIES
+  ) {
+    const fact = activeUsFactHint();
+    if (fact) showHintToast(fact);
   }
 
   if (result.questionOver && result.questionSummary) {
