@@ -1,6 +1,7 @@
 import { contrastTextColor, colorIntensityForDistance } from './geo.js';
-import { pickLocations } from './locations.js';
-import { LANDMARKS, pickLandmarks } from './landmarks.js';
+import { LOCATIONS } from './locations.js';
+import { LANDMARKS } from './landmarks.js';
+import { WORLD_FACT_HINT_AFTER_TRIES, worldFactHintFor, weightedShuffle } from './worldhints.js';
 import { US_LANDMARKS, pickUsLandmarks } from './usstates.js';
 import { pickUsLocations } from './uslocations.js';
 import { US_FACT_HINT_AFTER_TRIES, usFactHintFor } from './ushints.js';
@@ -336,7 +337,7 @@ function hideHintToast() {
   }
 }
 
-function showHintToast(hintText) {
+function showHintToast(hintText, { plain = false } = {}) {
   if (!els.hintToast || !els.hintToastBody || !hintText) return;
   if (!hasHintForConfig(activeConfig)) return;
   hideHintToast();
@@ -345,7 +346,7 @@ function showHintToast(hintText) {
   const strong = document.createElement('strong');
   strong.textContent = hintText;
 
-  if (isUsMap()) {
+  if (isUsMap() || plain) {
     els.hintToastBody.appendChild(strong);
   } else {
     els.hintToastBody.append(
@@ -613,12 +614,17 @@ function updateHud() {
   els.hudTotal.textContent = formatNumber(game.totalScore);
 }
 
-function activeUsFactHint() {
-  if (!isUsMap()) return null;
+function factHintAfterTries() {
+  return isUsMap() ? US_FACT_HINT_AFTER_TRIES : WORLD_FACT_HINT_AFTER_TRIES;
+}
+
+function activeFactHint() {
+  if (!hasHintForConfig(activeConfig)) return null;
   const guesses = Array.isArray(game.guesses) ? game.guesses.length : 0;
-  if (guesses < US_FACT_HINT_AFTER_TRIES) return null;
+  if (guesses < factHintAfterTries()) return null;
   const loc = game.currentLocation;
-  return usFactHintFor(loc && loc.state);
+  if (!loc) return null;
+  return isUsMap() ? usFactHintFor(loc.state) : worldFactHintFor(loc.country);
 }
 
 function updateHintBanner() {
@@ -631,17 +637,14 @@ function updateHintBanner() {
   if (hint) {
     els.continentHint.hidden = false;
     els.continentHint.className = 'continent-hint is-revealed';
-    if (isUsMap()) {
-      const fact = activeUsFactHint();
-      if (fact) {
-        els.continentHint.textContent = `💡 힌트: ${hint} · ${fact}`;
-      } else if (!game.questionOver) {
-        els.continentHint.textContent = `💡 힌트: ${hint} (${US_FACT_HINT_AFTER_TRIES}번 추측 후 추가 힌트)`;
-      } else {
-        els.continentHint.textContent = `💡 힌트: ${hint}`;
-      }
+    const base = isUsMap() ? `💡 힌트: ${hint}` : `💡 힌트: 이곳은 ${hint}에 있습니다.`;
+    const fact = activeFactHint();
+    if (fact) {
+      els.continentHint.textContent = `💡 힌트: ${hint} · ${fact}`;
+    } else if (!game.questionOver) {
+      els.continentHint.textContent = `${base} (${factHintAfterTries()}번 추측 후 추가 힌트)`;
     } else {
-      els.continentHint.textContent = `💡 힌트: 이곳은 ${hint}에 있습니다.`;
+      els.continentHint.textContent = base;
     }
   } else if (game.questionOver) {
     els.continentHint.hidden = true;
@@ -1350,12 +1353,11 @@ function handleMapGuess(payload) {
     showHintToast(result.continentHint);
   } else if (
     !result.questionOver &&
-    isUsMap() &&
     Array.isArray(game.guesses) &&
-    game.guesses.length === US_FACT_HINT_AFTER_TRIES
+    game.guesses.length === factHintAfterTries()
   ) {
-    const fact = activeUsFactHint();
-    if (fact) showHintToast(fact);
+    const fact = activeFactHint();
+    if (fact) showHintToast(fact, { plain: true });
   }
 
   if (result.questionOver && result.questionSummary) {
@@ -1468,13 +1470,13 @@ function startNewGame() {
       game.startNewGame(picked, activeConfig);
     }
   } else if (getActivePhoto(activeConfig) === PHOTO_TYPES.LANDMARK) {
-    const shuffled = pickLandmarks(LANDMARKS.length);
+    const shuffled = weightedShuffle(LANDMARKS);
     const picked = shuffled.slice(0, TOTAL_QUESTIONS);
     photoReservePool = shuffled.slice(TOTAL_QUESTIONS);
     game.startNewGame(picked, activeConfig);
   } else {
     photoReservePool = [];
-    const picked = pickLocations(TOTAL_QUESTIONS);
+    const picked = weightedShuffle(LOCATIONS).slice(0, TOTAL_QUESTIONS);
     game.startNewGame(picked, activeConfig);
   }
 

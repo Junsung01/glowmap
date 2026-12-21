@@ -104,6 +104,8 @@ import {
   saveAvatar,
   clearSavedAvatar,
 } from '../src/leaderboard.js';
+import { US_STATE_FACT_HINTS } from '../src/ushints.js';
+import { WORLD_COUNTRY_FACT_HINTS, weightedShuffle, pickWeightFor } from '../src/worldhints.js';
 
 const testQueue = [];
 const results = [];
@@ -1502,6 +1504,27 @@ test('leaderboard: prepareProfileForSave validates nickname, uploads only when p
 });
 
 // --- run all tests & render output ---
+test('fact hints: every US state and every world country has a hint', () => {
+  for (const l of US_LANDMARKS) assert(US_STATE_FACT_HINTS[l.state], `no US hint for ${l.state}`);
+  for (const l of US_LOCATIONS) assert(US_STATE_FACT_HINTS[l.state], `no US hint for ${l.state}`);
+  for (const l of LANDMARKS) assert(WORLD_COUNTRY_FACT_HINTS[l.country], `no world hint for ${l.country}`);
+  for (const l of LOCATIONS) assert(WORLD_COUNTRY_FACT_HINTS[l.country], `no world hint for ${l.country}`);
+});
+
+test('weightedShuffle: keeps all items; Africa picked about half as often', () => {
+  const out = weightedShuffle(LOCATIONS);
+  assert(out.length === LOCATIONS.length && new Set(out).size === LOCATIONS.length, 'permutation');
+  assert(pickWeightFor({ continent: '아프리카' }) === 0.5 && pickWeightFor({ continent: '유럽' }) === 1, 'weights');
+  const share = (pool) => pool.filter((x) => x.continent === '아프리카').length / pool.length;
+  let af = 0, total = 0;
+  for (let k = 0; k < 2000; k++) {
+    const top = weightedShuffle(LANDMARKS).slice(0, 5);
+    af += top.filter((x) => x.continent === '아프리카').length; total += 5;
+  }
+  const base = share(LANDMARKS), got = af / total;
+  assert(got < base * 0.7 && got > base * 0.3, `africa share ${got.toFixed(3)} vs base ${base.toFixed(3)}`);
+});
+
 async function runAllTests() {
   for (const t of testQueue) {
     try {
