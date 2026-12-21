@@ -63,55 +63,46 @@ body {
   color: var(--text);
 }
 
-/* 상단 모드 세그먼트 토글 */
-.mode-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 999px;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-}
-
-.mode-toggle-btn {
+/* 상단 모드·난이도 선택 버튼 */
+.mode-combo-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 5px 12px;
+  gap: 6px;
+  padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #334155;
+  border: 1.5px solid #fca5a5;
+  background: #fff5f5;
+  color: #991b1b;
   font-family: inherit;
-  font-size: 0.82rem;
-  font-weight: 700;
-  line-height: 1.15;
+  font-size: 0.85rem;
+  font-weight: 800;
+  line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease,
-    box-shadow 0.15s ease;
+  box-shadow: 0 1px 4px rgba(153, 27, 27, 0.1);
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.mode-toggle-btn:hover:not(.is-active) {
-  background: #fff1f2;
-  border-color: #fca5a5;
-  color: #cb181d;
-}
-
-.mode-toggle-btn.is-active {
-  background: #cb181d;
-  color: #ffffff;
+.mode-combo-btn:hover {
+  background: #fee2e2;
   border-color: #cb181d;
-  box-shadow: 0 1px 4px rgba(203, 24, 29, 0.28);
-  cursor: default;
+  color: #7f1d1d;
+  box-shadow: 0 2px 6px rgba(203, 24, 29, 0.16);
 }
 
-.mode-toggle-btn:focus-visible {
+.mode-combo-btn:focus-visible {
   outline: 2px solid #cb181d;
   outline-offset: 2px;
+}
+
+.combo-text-mobile {
+  display: none;
+}
+
+.combo-caret {
+  font-size: 0.78rem;
+  opacity: 0.8;
 }
 
 .help-btn {
@@ -698,6 +689,10 @@ body {
   overflow: hidden;
 }
 
+.worldmap-container[hidden] {
+  display: none;
+}
+
 .worldmap-svg {
   display: block;
   width: 100%;
@@ -731,12 +726,42 @@ body {
   stroke-linejoin: round;
 }
 
+.us-state-label,
+.us-callout-label {
+  fill: #334155;
+  font-weight: 600;
+  stroke: rgba(255, 255, 255, 0.88);
+  stroke-width: 0.24em;
+}
+
+.us-region-label {
+  fill: #476285;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  opacity: 0.82;
+  pointer-events: none;
+  user-select: none;
+  paint-order: stroke;
+  stroke: rgba(238, 243, 247, 0.92);
+  stroke-width: 0.28em;
+  stroke-linejoin: round;
+}
+
 .layer-graticule,
+.layer-region-hint-tint,
+.layer-region-hint-tint *,
 .layer-fills,
 .layer-fills *,
 .layer-borders,
 .layer-borders *,
+.layer-region-borders,
+.layer-region-borders *,
+.layer-region-hint-outline,
+.layer-region-hint-outline *,
+.layer-reveal-state,
+.layer-reveal-state *,
 .layer-labels,
+.layer-labels *,
 .layer-markers,
 .layer-markers *,
 .guess-marker,
@@ -996,7 +1021,7 @@ body {
 }
 
 .intro-modal-card {
-  max-width: 520px;
+  max-width: 640px;
 }
 
 .intro-modal-header h2 {
@@ -1019,12 +1044,38 @@ body {
   overflow-y: auto;
 }
 
-/* 인트로 모드 선택 카드 */
-.mode-picker {
+/* 인트로 지도 × 사진 × 난이도 선택 */
+.chooser-section {
+  margin-bottom: 12px;
+}
+
+.chooser-section[hidden] {
+  display: none;
+}
+
+.chooser-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #475569;
+  margin-bottom: 6px;
+  letter-spacing: -0.01em;
+}
+
+.chooser-grid {
   display: grid;
+  gap: 8px;
+}
+
+.chooser-grid-2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 16px;
+}
+
+.chooser-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.mode-choice[hidden] {
+  display: none;
 }
 
 .mode-choice {
@@ -1306,27 +1357,31 @@ body {
   }
 
   .brand-group {
-    gap: 6px;
+    gap: 8px;
     flex-wrap: nowrap;
     justify-content: space-between;
   }
 
   .brand-title {
-    font-size: 0.98rem;
+    font-size: 1rem;
     line-height: 1.2;
     flex-shrink: 0;
   }
 
-  .mode-toggle {
-    padding: 2px;
-    gap: 2px;
-    flex-shrink: 0;
+  .mode-combo-btn {
+    padding: 4px 10px;
+    font-size: 0.76rem;
+    gap: 4px;
+    flex-shrink: 1;
+    min-width: 0;
   }
 
-  .mode-toggle-btn {
-    padding: 3px 8px;
-    font-size: 0.71rem;
-    gap: 2px;
+  .combo-text-desktop {
+    display: none;
+  }
+
+  .combo-text-mobile {
+    display: inline;
   }
 
   .help-btn {
@@ -1670,24 +1725,32 @@ body {
     padding: 10px 14px 6px;
   }
 
-  .mode-picker {
-    gap: 8px;
-    margin-bottom: 11px;
+  .chooser-section {
+    margin-bottom: 9px;
+  }
+
+  .chooser-label {
+    font-size: 0.74rem;
+    margin-bottom: 5px;
+  }
+
+  .chooser-grid {
+    gap: 6px;
   }
 
   .mode-choice {
-    padding: 9px 10px;
+    padding: 8px 9px;
     border-radius: 10px;
     gap: 2px;
   }
 
   .mode-choice-title {
-    font-size: 0.84rem;
+    font-size: 0.82rem;
   }
 
   .mode-choice-desc {
-    font-size: 0.7rem;
-    line-height: 1.3;
+    font-size: 0.69rem;
+    line-height: 1.28;
   }
 
   .intro-steps {

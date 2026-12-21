@@ -5,6 +5,10 @@ import {
   GLOW_RADIUS_KM,
   kmToDegrees,
 } from './geo.js';
+import { classifyWheel, createTrackpadWheelHandler } from './wheel.js';
+import { continentForFeature, countryKoForAtlas } from './continents.js';
+
+export { classifyWheel };
 
 const WORLD_ATLAS_URL =
   'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
@@ -53,31 +57,7 @@ function starPath(outerR, innerR) {
   return `M${pts.join('L')}Z`;
 }
 
-/**
- * wheel 이벤트를 트랙패드 핀치('pinch'), 트랙패드 두 손가락 스크롤('pan'),
- * 마우스 휠('zoom')으로 분류합니다.
- * @param {{ ctrlKey?: boolean, deltaMode?: number, deltaX?: number, deltaY?: number }} event
- * (geo.js가 아닌 이 파일에 둡니다: 배포 직후 브라우저 캐시에 옛 geo.js가 남아 있어도
- * 새 export 누락으로 모듈 로딩이 깨지지 않도록.)
- * @returns {'pinch' | 'pan' | 'zoom'}
- */
-export function classifyWheel(event) {
-  if (event?.ctrlKey) return 'pinch';
-  const deltaMode = event?.deltaMode || 0;
-  if (deltaMode !== 0) return 'zoom';
-
-  const dx = event?.deltaX || 0;
-  const dy = event?.deltaY || 0;
-  const absY = Math.abs(dy);
-  const isNearInteger = Math.abs(absY - Math.round(absY)) < 1e-6;
-  if (dx === 0 && absY >= 50 && isNearInteger) {
-    return 'zoom';
-  }
-  return 'pan';
-}
-
-// 트랙패드 스크롤 도중에는 빠른 스와이프가 마우스 휠처럼 보여도 계속 이동으로 처리합니다.
-const WHEEL_PAN_LATCH_MS = 200;
+// classifyWheel은 ./wheel.js에서 공유 및 재수출합니다.
 
 export class WorldMap {
   /**
@@ -91,6 +71,8 @@ export class WorldMap {
 
     this.features = [];
     this.featureById = new Map();
+    this.featureByName = new Map();
+    this.fillMode = 'glow'; // 'glow' | 'country' | 'continent'
     this.width = 0;
     this.height = 0;
     this.worldWidth = 0;
@@ -126,7 +108,19 @@ export class WorldMap {
     this.features = allCountries.filter(
       (f) => String(f.id) !== '010' && f.properties?.name !== 'Antarctica'
     );
-    this.featureById = new Map(this.features.map((f) => [String(f.id), f]));
+    this.featureById = new Map();
+    this.featureByName = new Map();
+    for (const f of this.features) {
+      const name = f.properties?.name || '';
+      if (name) this.featureByName.set(name, f);
+      if (f.id != null) {
+        const idStr = String(f.id);
+        // 036이 Australia와 Ashmore and Cartier Is.에 중복 존재하므로 Australia를 우선합니다.
+        if (!this.featureById.has(idStr) || name === 'Australia') {
+          this.featureById.set(idStr, f);
+        }
+      }
+    }
 
     this._buildDom();
     this._setupZoom();
@@ -174,6 +168,10 @@ export class WorldMap {
     this.bordersG = this.rootG
       .append('g')
       .attr('class', 'layer-borders')
+      .attr('pointer-events', 'none');
+    this.revealCountryG = this.rootG
+      .append('g')
+      .attr('class', 'layer-reveal-state')
       .attr('pointer-events', 'none');
     this.labelsG = this.rootG
       .append('g')
@@ -244,43 +242,14 @@ export class WorldMap {
     this.svg.call(this.zoomBehavior);
     // d3 기본 휠 확대/축소를 끄고 트랙패드(두 손가락 팬, 핀치 줌)와 마우스 휠을 구분 처리합니다.
     this.svg.on('wheel.zoom', null);
-    this.svg.node().addEventListener('wheel', (e) => this._handleWheel(e), {
+    const wheelHandler = createTrackpadWheelHandler({
+      getSvg: () => this.svg,
+      getZoomBehavior: () => this.zoomBehavior,
+      getTransform: () => this.currentTransform,
+    });
+    this.svg.node().addEventListener('wheel', wheelHandler, {
       passive: false,
     });
-  }
-
-  _handleWheel(event) {
-    event.preventDefault();
-    if (!this.zoomBehavior || !this.svg) return;
-
-    const d3 = window.d3;
-    let kind = classifyWheel(event);
-    const now = performance.now();
-    if (kind === 'zoom' && event.deltaMode === 0 && now - (this._lastWheelPanAt || -Infinity) < WHEEL_PAN_LATCH_MS) {
-      kind = 'pan';
-    }
-    if (kind === 'pan') this._lastWheelPanAt = now;
-
-    if (kind === 'pan') {
-      const k = this.currentTransform?.k || 1;
-      const dx = -(event.deltaX || 0) / k;
-      const dy = -(event.deltaY || 0) / k;
-      if (dx !== 0 || dy !== 0) {
-        this.zoomBehavior.translateBy(this.svg, dx, dy);
-      }
-      return;
-    }
-
-    const point = d3.pointer(event, this.svg.node());
-    const dy = event.deltaY || 0;
-    if (dy === 0) return;
-
-    const factor =
-      kind === 'pinch'
-        ? Math.pow(2, -dy * 0.01)
-        : Math.pow(2, -dy * (event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002));
-
-    this.zoomBehavior.scaleBy(this.svg, factor, point);
   }
 
   _bindClick() {
@@ -346,7 +315,7 @@ export class WorldMap {
       if (countryEl) {
         const feat = d3.select(countryEl).datum();
         if (feat) {
-          countryId = String(feat.id);
+          countryId = feat.id != null ? String(feat.id) : null;
           countryName = feat.properties?.name || null;
         }
       }
@@ -362,6 +331,18 @@ export class WorldMap {
     if (w < 10 || h < 10) return;
     if (w === this.width && h === this.height) return;
     this._render();
+  }
+
+  refreshSize() {
+    const rect = this.containerEl.getBoundingClientRect();
+    const w = Math.floor(rect.width);
+    const h = Math.floor(rect.height);
+    if (w < 10 || h < 10) return;
+    if (w !== this.width || h !== this.height) {
+      this._render();
+    } else {
+      this._applyZoomScale();
+    }
   }
 
   _shouldUseCoverMode() {
@@ -431,9 +412,11 @@ export class WorldMap {
     // 국가 기본 폴리곤 (항상 흰색 유지; 클릭 영역 판별용)
     this.countryPaths = this.countriesG
       .selectAll('path.country')
-      .data(this.features, (d) => String(d.id))
+      .data(this.features, (d) => `${d.id ?? 'x'}:${d.properties?.name ?? ''}`)
       .join('path')
       .attr('class', 'country')
+      .attr('data-country-id', (d) => (d.id != null ? String(d.id) : ''))
+      .attr('data-country-name', (d) => d.properties?.name || '')
       .attr('d', this.pathGen)
       .attr('fill', '#ffffff')
       .attr('stroke', 'none');
@@ -441,7 +424,7 @@ export class WorldMap {
     // 국가 경계선 오버레이 (채움 레이어 위에 항상 선명하게 유지)
     this.borderPaths = this.bordersG
       .selectAll('path.country-border')
-      .data(this.features, (d) => String(d.id))
+      .data(this.features, (d) => `${d.id ?? 'x'}:${d.properties?.name ?? ''}`)
       .join('path')
       .attr('class', 'country-border')
       .attr('d', this.pathGen)
@@ -468,7 +451,7 @@ export class WorldMap {
       }
       labelData.push({
         id: String(f.id),
-        name,
+        name: countryKoForAtlas(f.id, name) || name,
         x: centroid[0],
         y: centroid[1],
         area,
@@ -586,6 +569,12 @@ export class WorldMap {
     });
 
     // 정답 선 및 정답 마커 크기 조정
+    if (this.revealCountryG) {
+      this.revealCountryG
+        .selectAll('path.answer-country-outline')
+        .attr('stroke-width', 2.4 / k);
+    }
+
     this.revealG
       .selectAll('line.answer-line')
       .attr('stroke-width', 2 / k)
@@ -601,22 +590,163 @@ export class WorldMap {
     this._updateScaleBar();
   }
 
+  setFillMode(mode) {
+    if (mode === 'continent' || mode === 'country' || mode === 'glow') {
+      this.fillMode = mode;
+    } else {
+      this.fillMode = 'glow';
+    }
+    this._renderFills();
+    this._renderReveal();
+  }
+
+  _featureForGuess(g) {
+    if (g.countryName && this.featureByName.has(g.countryName)) {
+      return this.featureByName.get(g.countryName);
+    }
+    if (g.countryId != null && this.featureById.has(String(g.countryId))) {
+      return this.featureById.get(String(g.countryId));
+    }
+    return null;
+  }
+
   _renderFills() {
     if (!this.projection || !this.pathGen || !this.defs || !this.fillsG) return;
     const d3 = window.d3;
+
+    this.defs.selectAll('clipPath.glow-clip').remove();
+    this.fillsG.selectAll('*').remove();
+
+    if (this.fillMode === 'continent') {
+      // 대륙별 채움: 클릭한 대륙의 모든 국가를 거리 색상으로 연하게 채웁니다.
+      // 거리가 먼 추측부터 먼저 그려, 같은 대륙을 다시 찍었을 때 더 가까운 색이 위에 옵니다.
+      const contGuesses = this.guesses
+        .filter((g) => Boolean(g.continent))
+        .slice()
+        .sort((a, b) => b.km - a.km || a.tryNumber - b.tryNumber);
+
+      if (contGuesses.length === 0) return;
+
+      // 동경 60°(러시아), 동경 29.05°(튀르키예) 분할 클립 경로 생성
+      const split60 = this.projection([60, 0]);
+      const split29 = this.projection([29.05, 41]);
+      const x60 = split60 ? split60[0] : this.worldWidth * 0.67;
+      const x29 = split29 ? split29[0] : this.worldWidth * 0.58;
+
+      const addRectClip = (id, x, w) => {
+        this.defs
+          .append('clipPath')
+          .attr('class', 'glow-clip')
+          .attr('id', id)
+          .append('rect')
+          .attr('x', x)
+          .attr('y', 0)
+          .attr('width', Math.max(0, w))
+          .attr('height', this.height);
+      };
+
+      const rusEuClip = `glow-clip-rus-eu-${this.questionCounter}`;
+      const rusAsClip = `glow-clip-rus-as-${this.questionCounter}`;
+      const turEuClip = `glow-clip-tur-eu-${this.questionCounter}`;
+      const turAsClip = `glow-clip-tur-as-${this.questionCounter}`;
+      addRectClip(rusEuClip, 0, x60);
+      addRectClip(rusAsClip, x60, this.worldWidth - x60);
+      addRectClip(turEuClip, 0, x29);
+      addRectClip(turAsClip, x29, this.worldWidth - x29);
+
+      for (const g of contGuesses) {
+        const cont = g.continent;
+        const group = this.fillsG
+          .append('g')
+          .attr('class', 'continent-fill-group')
+          .attr('data-continent', cont)
+          .attr('data-try', g.tryNumber)
+          .attr('pointer-events', 'none');
+
+        for (const f of this.features) {
+          const fid = f.id != null ? String(f.id) : null;
+          const fname = f.properties?.name || '';
+
+          if (fid === '643' || fname === 'Russia') {
+            if (cont === '유럽' || cont === '아시아') {
+              const d = this.pathGen(f);
+              if (d) {
+                group
+                  .append('path')
+                  .attr('class', 'guess-fill continent-fill')
+                  .attr('d', d)
+                  .attr('fill', g.color)
+                  .attr('fill-opacity', 0.78)
+                  .attr('clip-path', `url(#${cont === '유럽' ? rusEuClip : rusAsClip})`);
+              }
+            }
+            continue;
+          }
+
+          if (fid === '792' || fname === 'Turkey') {
+            if (cont === '유럽' || cont === '아시아') {
+              const d = this.pathGen(f);
+              if (d) {
+                group
+                  .append('path')
+                  .attr('class', 'guess-fill continent-fill')
+                  .attr('d', d)
+                  .attr('fill', g.color)
+                  .attr('fill-opacity', 0.78)
+                  .attr('clip-path', `url(#${cont === '유럽' ? turEuClip : turAsClip})`);
+              }
+            }
+            continue;
+          }
+
+          if (continentForFeature(f) !== cont) continue;
+          const d = this.pathGen(f);
+          if (!d) continue;
+          group
+            .append('path')
+            .attr('class', 'guess-fill continent-fill')
+            .attr('d', d)
+            .attr('fill', g.color)
+            .attr('fill-opacity', 0.78);
+        }
+      }
+      return;
+    }
+
+    if (this.fillMode === 'country') {
+      // 나라별 채움: 클릭한 국가 전체를 거리 색상으로 채웁니다(원형 글로우 없음).
+      const landGuesses = this.guesses
+        .filter((g) => Boolean(this._featureForGuess(g)))
+        .slice()
+        .sort((a, b) => b.km - a.km || a.tryNumber - b.tryNumber);
+
+      for (const g of landGuesses) {
+        const feature = this._featureForGuess(g);
+        const countryD = this.pathGen(feature);
+        if (!countryD) continue;
+        this.fillsG
+          .append('path')
+          .attr('class', 'guess-fill country-fill')
+          .attr('data-try', g.tryNumber)
+          .attr('data-country-id', g.countryId || '')
+          .attr('d', countryD)
+          .attr('fill', g.color)
+          .attr('pointer-events', 'none');
+      }
+      return;
+    }
+
+    // 기본(어려움): 300km 원형 글로우를 클릭한 국가 영역으로 클립
     const radiusDeg = kmToDegrees(GLOW_RADIUS_KM);
 
     // 거리가 먼 추측부터 먼저 그려, 원이 겹칠 때 더 가까운 추측 색상이 항상 위에 오도록 정렬합니다.
     const landGuesses = this.guesses
-      .filter((g) => g.countryId != null && this.featureById.has(g.countryId))
+      .filter((g) => Boolean(this._featureForGuess(g)))
       .slice()
       .sort((a, b) => b.km - a.km || a.tryNumber - b.tryNumber);
 
-    this.defs.selectAll('clipPath.glow-clip').remove();
-    this.fillsG.selectAll('path.guess-fill').remove();
-
     for (const g of landGuesses) {
-      const feature = this.featureById.get(g.countryId);
+      const feature = this._featureForGuess(g);
       const countryD = this.pathGen(feature);
       if (!countryD) continue;
 
@@ -695,10 +825,37 @@ export class WorldMap {
   _renderReveal() {
     if (!this.projection) return;
     this.revealG.selectAll('*').remove();
+    if (this.revealCountryG) this.revealCountryG.selectAll('*').remove();
     if (!this.revealed) return;
 
     const k = this.currentTransform?.k || 1;
-    const { answer, bestGuess } = this.revealed;
+    const { answer, bestGuess, answerCountryId } = this.revealed;
+
+    // 보통(나라 맞히기) 난이도에서는 정답 국가 테두리를 초록색으로 강조 표시합니다.
+    if (
+      this.fillMode === 'country' &&
+      this.revealCountryG &&
+      answerCountryId != null &&
+      this.featureById.has(String(answerCountryId))
+    ) {
+      const feat = this.featureById.get(String(answerCountryId));
+      const d = this.pathGen(feat);
+      if (d) {
+        const alreadyFilled = this.guesses.some(
+          (g) => g.countryId != null && String(g.countryId) === String(answerCountryId)
+        );
+        this.revealCountryG
+          .append('path')
+          .attr('class', 'answer-country-outline')
+          .attr('data-answer-country-id', String(answerCountryId))
+          .attr('d', d)
+          .attr('fill', alreadyFilled ? 'none' : 'rgba(22, 163, 74, 0.22)')
+          .attr('stroke', '#15803d')
+          .attr('stroke-width', 2.4 / k)
+          .attr('stroke-linejoin', 'round');
+      }
+    }
+
     const ansPt = this.projection([answer.lng, answer.lat]);
     if (!ansPt || !Number.isFinite(ansPt[0]) || !Number.isFinite(ansPt[1])) return;
 
@@ -801,6 +958,9 @@ export class WorldMap {
     }
     if (this.fillsG) {
       this.fillsG.selectAll('*').remove();
+    }
+    if (this.revealCountryG) {
+      this.revealCountryG.selectAll('*').remove();
     }
     if (this.markersG) {
       this.markersG.selectAll('*').remove();

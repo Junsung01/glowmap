@@ -1,32 +1,51 @@
 import { contrastTextColor, colorIntensityForDistance } from './geo.js';
 import { pickLocations } from './locations.js';
 import { LANDMARKS, pickLandmarks } from './landmarks.js';
+import { US_LANDMARKS, pickUsLandmarks } from './usstates.js';
+import { pickUsLocations } from './uslocations.js';
 import { SceneViewer } from './scene.js';
 import { PhotoSceneViewer } from './photoscene.js';
 import { WorldMap } from './worldmap.js';
+import { UsMap } from './usmap.js';
 import { shouldShowIntroOnLoad, markIntroSeen } from './intro.js';
+import { TOTAL_QUESTIONS, MAX_TRIES, MAX_TOTAL_SCORE } from './game.js';
+import { colorIntensityForUsDistance } from './usgame.js';
 import {
-  GAME_MODES,
-  loadSavedMode,
-  saveMode,
-  oppositeMode,
-} from './mode.js';
-import {
-  GameState,
-  TOTAL_QUESTIONS,
-  MAX_TRIES,
-  MAX_TOTAL_SCORE,
-} from './game.js';
+  MAP_TYPES,
+  PHOTO_TYPES,
+  DIFFICULTIES,
+  loadSavedConfig,
+  saveConfig,
+  getActivePhoto,
+  getActiveDifficulty,
+  mapFillModeForConfig,
+  isSameActiveCombination,
+  formatHeaderComboDesktop,
+  formatHeaderComboMobile,
+  ruleSummaryForConfig,
+  emptyGuessHintForConfig,
+  hasHintForConfig,
+  ModeGameState,
+} from './difficulty.js';
 
 const els = {
-  modeToggleBtns: Array.from(document.querySelectorAll('[data-mode-switch]')),
+  modeComboBtn: document.getElementById('mode-combo-btn'),
+  comboTextDesktop: document.getElementById('combo-text-desktop'),
+  comboTextMobile: document.getElementById('combo-text-mobile'),
   helpBtn: document.getElementById('help-btn'),
   introModal: document.getElementById('intro-modal'),
   introEyebrow: document.getElementById('intro-eyebrow'),
+  introPhotoGroup: document.getElementById('intro-photo-group'),
+  introDiffLabel: document.getElementById('intro-diff-label'),
+  introDiffGrid: document.getElementById('intro-diff-grid'),
   introRulesToggle: document.getElementById('intro-rules-toggle'),
   introRulesSection: document.getElementById('intro-rules-section'),
   introStartBtn: document.getElementById('intro-start-btn'),
-  modeChoiceBtns: Array.from(document.querySelectorAll('[data-mode-choice]')),
+  mapChoiceBtns: Array.from(document.querySelectorAll('[data-map-choice]')),
+  photoChoiceBtns: Array.from(document.querySelectorAll('[data-photo-choice]')),
+  photoLandmarkDesc: document.querySelector('[data-photo-desc="landmark"]'),
+  diffChoiceBtns: Array.from(document.querySelectorAll('[data-diff-choice]')),
+  diffNormalDesc: document.querySelector('[data-diff-desc="normal"]'),
   hudQuestion: document.getElementById('hud-question'),
   hudTries: document.getElementById('hud-tries'),
   hudBest: document.getElementById('hud-best'),
@@ -35,10 +54,14 @@ const els = {
   photoContainer: document.getElementById('photo-container'),
   sceneLoading: document.getElementById('scene-loading'),
   mapContainer: document.getElementById('worldmap-container'),
+  usMapContainer: document.getElementById('usmap-container'),
   mapHint: document.getElementById('map-hint'),
+  legendFarLabel: document.getElementById('legend-far-label'),
+  mapLegendTicks: document.getElementById('map-legend-ticks'),
+  guessRule: document.getElementById('guess-rule'),
   continentHint: document.getElementById('continent-hint'),
   hintToast: document.getElementById('hint-toast'),
-  hintToastContinent: document.getElementById('hint-toast-continent'),
+  hintToastBody: document.getElementById('hint-toast-body'),
   hintToastClose: document.getElementById('hint-toast-close'),
   guessList: document.getElementById('guess-list'),
   guessEmpty: document.getElementById('guess-empty'),
@@ -48,6 +71,7 @@ const els = {
   revealSourceLink: document.getElementById('reveal-source-link'),
   revealNextBtn: document.getElementById('next-btn'),
   resultModal: document.getElementById('result-modal'),
+  resultModeBadge: document.getElementById('result-mode-badge'),
   resultTotalScore: document.getElementById('result-total-score'),
   resultMaxScore: document.getElementById('result-max-score'),
   resultRows: document.getElementById('result-rows'),
@@ -59,46 +83,129 @@ const els = {
   photoLightboxAttr: document.getElementById('photo-lightbox-attr'),
 };
 
-const game = new GameState();
+let activeConfig = loadSavedConfig();
+let pendingConfig = { ...activeConfig };
+const game = new ModeGameState(activeConfig);
 
 const HINT_TOAST_DURATION_MS = 3000;
-let activeMode = loadSavedMode();
-let pendingIntroMode = activeMode;
 let isIntroOpen = false;
 let isLightboxOpen = false;
 let isMapReady = false;
 let hasStartedInitialGame = false;
 let pendingStartAfterMapInit = false;
 let hintToastTimer = null;
-let landmarkReservePool = [];
+let photoReservePool = [];
 let questionLoadSeq = 0;
 
-function syncModeToggle() {
-  for (const btn of els.modeToggleBtns) {
-    const mode = btn.dataset.modeSwitch;
-    const isActive = mode === activeMode;
-    btn.classList.toggle('is-active', isActive);
-    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+function isUsMap(cfg = activeConfig) {
+  return cfg.map === MAP_TYPES.US;
+}
+
+function isPhotoScene(cfg = activeConfig) {
+  return getActivePhoto(cfg) === PHOTO_TYPES.LANDMARK;
+}
+
+function activeMap() {
+  return isUsMap() ? usMap : worldMap;
+}
+
+function syncHeaderCombo() {
+  const desktopLabel = formatHeaderComboDesktop(activeConfig);
+  const mobileLabel = formatHeaderComboMobile(activeConfig);
+  if (els.comboTextDesktop) els.comboTextDesktop.textContent = desktopLabel;
+  if (els.comboTextMobile) els.comboTextMobile.textContent = mobileLabel;
+  if (els.modeComboBtn) {
+    els.modeComboBtn.setAttribute('aria-label', `${desktopLabel} · 모드 및 난이도 바꾸기`);
   }
 }
 
 function syncSceneContainers() {
-  const isLandmark = activeMode === GAME_MODES.LANDMARK;
-  els.sceneContainer.hidden = isLandmark;
-  els.photoContainer.hidden = !isLandmark;
+  const showPhoto = isPhotoScene();
+  els.sceneContainer.hidden = showPhoto;
+  els.photoContainer.hidden = !showPhoto;
+}
+
+function syncMapContainers() {
+  const showUs = isUsMap();
+  els.mapContainer.hidden = showUs;
+  if (els.usMapContainer) {
+    els.usMapContainer.hidden = !showUs;
+  }
+
+  worldMap.setEnabled(false);
+  usMap.setEnabled(false);
+
+  const fillMode = mapFillModeForConfig(activeConfig);
+  if (showUs) {
+    if (typeof usMap.setFillMode === 'function') usMap.setFillMode(fillMode);
+  } else if (typeof worldMap.setFillMode === 'function') {
+    worldMap.setFillMode(fillMode);
+  }
+
+  const currentMap = activeMap();
+  if (typeof currentMap.refreshSize === 'function') {
+    currentMap.refreshSize();
+    requestAnimationFrame(() => currentMap.refreshSize());
+  }
+}
+
+function syncModeUiCopy() {
+  const us = isUsMap();
+
+  if (els.guessRule) {
+    els.guessRule.textContent = ruleSummaryForConfig(activeConfig);
+  }
+  if (els.guessEmpty) {
+    els.guessEmpty.textContent = emptyGuessHintForConfig(activeConfig);
+  }
+
+  if (els.legendFarLabel) {
+    if (us) {
+      els.legendFarLabel.textContent = '2,000km+';
+      els.legendFarLabel.title = '2,000km ≈ 뉴욕–텍사스 중부 정도 거리';
+    } else {
+      els.legendFarLabel.textContent = '7,000km+';
+      els.legendFarLabel.title = '7,000km ≈ 서울–두바이(약 6,800km)보다 조금 더 먼 거리';
+    }
+  }
+
+  if (els.mapLegendTicks) {
+    const ticks = us
+      ? [
+          { km: 1500, label: '1,500' },
+          { km: 500, label: '500' },
+          { km: 150, label: '150' },
+        ]
+      : [
+          { km: 5000, label: '5,000' },
+          { km: 1500, label: '1,500' },
+          { km: 300, label: '300' },
+        ];
+    els.mapLegendTicks.innerHTML = '';
+    for (const t of ticks) {
+      const span = document.createElement('span');
+      span.className = 'legend-tick';
+      span.dataset.km = String(t.km);
+      const pct =
+        (us ? colorIntensityForUsDistance(t.km) : colorIntensityForDistance(t.km)) * 100;
+      span.style.left = `${pct.toFixed(2)}%`;
+      span.textContent = t.label;
+      els.mapLegendTicks.appendChild(span);
+    }
+  }
 }
 
 const sceneViewer = new SceneViewer(els.sceneContainer, {
   onModeChange: () => {
-    if (activeMode !== GAME_MODES.SATELLITE) return;
-    syncModeToggle();
+    if (isPhotoScene()) return;
+    syncHeaderCombo();
   },
 });
 
 const photoSceneViewer = new PhotoSceneViewer(els.photoContainer, {
   onModeChange: () => {
-    if (activeMode !== GAME_MODES.LANDMARK) return;
-    syncModeToggle();
+    if (!isPhotoScene()) return;
+    syncHeaderCombo();
   },
   onLightboxChange: (open) => {
     isLightboxOpen = open;
@@ -111,6 +218,10 @@ const photoSceneViewer = new PhotoSceneViewer(els.photoContainer, {
 });
 
 const worldMap = new WorldMap(els.mapContainer, {
+  onGuess: handleMapGuess,
+});
+
+const usMap = new UsMap(els.usMapContainer, {
   onGuess: handleMapGuess,
 });
 
@@ -132,10 +243,25 @@ function hideHintToast() {
   }
 }
 
-function showHintToast(continent) {
-  if (!els.hintToast || !els.hintToastContinent || !continent) return;
+function showHintToast(hintText) {
+  if (!els.hintToast || !els.hintToastBody || !hintText) return;
+  if (!hasHintForConfig(activeConfig)) return;
   hideHintToast();
-  els.hintToastContinent.textContent = continent;
+
+  els.hintToastBody.textContent = '';
+  const strong = document.createElement('strong');
+  strong.textContent = hintText;
+
+  if (isUsMap()) {
+    els.hintToastBody.appendChild(strong);
+  } else {
+    els.hintToastBody.append(
+      document.createTextNode('이곳은 '),
+      strong,
+      document.createTextNode('에 있습니다.')
+    );
+  }
+
   els.hintToast.hidden = false;
   hintToastTimer = window.setTimeout(() => {
     hideHintToast();
@@ -143,7 +269,9 @@ function showHintToast(continent) {
 }
 
 function syncMapEnabled() {
-  worldMap.setEnabled(game.canGuess && !isIntroOpen && !isLightboxOpen);
+  const canInteract = game.canGuess && !isIntroOpen && !isLightboxOpen;
+  worldMap.setEnabled(!isUsMap() && canInteract);
+  usMap.setEnabled(isUsMap() && canInteract);
 }
 
 function setIntroRulesExpanded(expanded) {
@@ -156,89 +284,120 @@ function setIntroRulesExpanded(expanded) {
   }
 }
 
-function syncIntroModeSelection() {
-  for (const btn of els.modeChoiceBtns) {
-    const choice = btn.dataset.modeChoice;
-    const selected = choice === pendingIntroMode;
+function syncChooserUi() {
+  const isUs = pendingConfig.map === MAP_TYPES.US;
+
+  for (const btn of els.mapChoiceBtns) {
+    const selected = btn.dataset.mapChoice === pendingConfig.map;
     btn.classList.toggle('is-selected', selected);
     btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
   }
 
-  if (!hasStartedInitialGame) {
+  if (els.introPhotoGroup) {
+    els.introPhotoGroup.hidden = false;
+  }
+  const currentPhoto = getActivePhoto(pendingConfig);
+  for (const btn of els.photoChoiceBtns) {
+    const selected = btn.dataset.photoChoice === currentPhoto;
+    btn.classList.toggle('is-selected', selected);
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  }
+  if (els.photoLandmarkDesc) {
+    els.photoLandmarkDesc.textContent = isUs
+      ? '미국 48개 주 명소의 실제 사진'
+      : '전 세계 명소의 실제 사진';
+  }
+
+  if (els.introDiffLabel) {
+    els.introDiffLabel.textContent = '3. 난이도';
+  }
+  if (els.introDiffGrid) {
+    els.introDiffGrid.classList.toggle('chooser-grid-2', isUs);
+    els.introDiffGrid.classList.toggle('chooser-grid-3', !isUs);
+  }
+  if (els.diffNormalDesc) {
+    els.diffNormalDesc.textContent = isUs ? '주를 맞히면 정답' : '나라를 맞히면 정답';
+  }
+
+  const currentDiff = getActiveDifficulty(pendingConfig);
+  for (const btn of els.diffChoiceBtns) {
+    const diff = btn.dataset.diffChoice;
+    if (diff === DIFFICULTIES.EASY) {
+      btn.hidden = isUs;
+    }
+    const selected = diff === currentDiff;
+    btn.classList.toggle('is-selected', selected);
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  }
+
+  if (!hasStartedInitialGame || game.gameOver) {
     els.introStartBtn.textContent = '시작하기';
   } else if (isGameInProgress()) {
-    els.introStartBtn.textContent =
-      pendingIntroMode === activeMode ? '계속하기' : '새 모드로 시작';
+    els.introStartBtn.textContent = isSameActiveCombination(pendingConfig, activeConfig)
+      ? '계속하기'
+      : '새 모드로 시작';
   } else {
     els.introStartBtn.textContent = '시작하기';
   }
 }
 
 function openIntro({ showRules = true } = {}) {
-  pendingIntroMode = activeMode;
+  pendingConfig = { ...activeConfig };
   setIntroRulesExpanded(showRules);
-  syncIntroModeSelection();
+  syncChooserUi();
   isIntroOpen = true;
   els.introModal.hidden = false;
   syncMapEnabled();
   els.introStartBtn.focus();
 }
 
-function closeIntro({ applyPendingMode = true } = {}) {
+function applyConfigAndStart(nextConfig) {
+  if (typeof sceneViewer.clear === 'function') sceneViewer.clear();
+  photoSceneViewer.clear();
+  worldMap.resetQuestion();
+  usMap.resetQuestion();
+
+  activeConfig = { ...nextConfig };
+  pendingConfig = { ...activeConfig };
+  saveConfig(activeConfig);
+  syncHeaderCombo();
+  syncSceneContainers();
+  syncMapContainers();
+  syncModeUiCopy();
+  syncChooserUi();
+
+  if (isMapReady) {
+    startNewGame();
+  } else {
+    pendingStartAfterMapInit = true;
+  }
+}
+
+function closeIntro({ applyPending = true } = {}) {
   if (!isIntroOpen) return;
   isIntroOpen = false;
   els.introModal.hidden = true;
   markIntroSeen();
 
   if (!hasStartedInitialGame) {
-    if (applyPendingMode) {
-      activeMode = pendingIntroMode;
-      saveMode(activeMode);
-    }
-    syncModeToggle();
-    syncSceneContainers();
-    if (isMapReady) {
-      startNewGame();
+    if (applyPending) {
+      applyConfigAndStart(pendingConfig);
     } else {
-      pendingStartAfterMapInit = true;
+      applyConfigAndStart(activeConfig);
     }
     return;
   }
 
-  if (applyPendingMode && pendingIntroMode !== activeMode) {
-    switchMode(pendingIntroMode, { confirmIfInProgress: false });
+  if (
+    applyPending &&
+    (!isSameActiveCombination(pendingConfig, activeConfig) || game.gameOver)
+  ) {
+    applyConfigAndStart(pendingConfig);
     return;
   }
 
-  pendingIntroMode = activeMode;
+  pendingConfig = { ...activeConfig };
   syncMapEnabled();
-}
-
-function switchMode(nextMode, { confirmIfInProgress = false } = {}) {
-  if (nextMode === activeMode) return false;
-  if (confirmIfInProgress && isGameInProgress()) {
-    const ok = window.confirm('진행 중인 게임을 종료하고 모드를 바꿀까요?');
-    if (!ok) return false;
-  }
-
-  // 이전 뷰어를 완전히 정리하고 새 모드 컨테이너를 먼저 표시합니다.
-  if (activeMode === GAME_MODES.SATELLITE) {
-    if (typeof sceneViewer.clear === 'function') sceneViewer.clear();
-  } else {
-    photoSceneViewer.clear();
-  }
-
-  activeMode = nextMode;
-  pendingIntroMode = nextMode;
-  saveMode(nextMode);
-  syncModeToggle();
-  syncSceneContainers();
-  syncIntroModeSelection();
-
-  if (isMapReady && hasStartedInitialGame) {
-    startNewGame();
-  }
-  return true;
 }
 
 function isTouchInput() {
@@ -250,6 +409,17 @@ function isTouchInput() {
 }
 
 function readyMapHintText() {
+  const diff = getActiveDifficulty(activeConfig);
+  if (isUsMap()) {
+    if (diff === DIFFICULTIES.NORMAL) {
+      return isTouchInput()
+        ? '주를 탭해서 추측 · 두 손가락으로 확대'
+        : '주를 클릭해서 추측 · 드래그·두 손가락으로 이동 · 핀치·휠로 확대';
+    }
+    return isTouchInput()
+      ? '위치를 탭해서 추측 · 두 손가락으로 확대'
+      : '위치를 클릭해서 추측 · 드래그·두 손가락으로 이동 · 핀치·휠로 확대';
+  }
   return isTouchInput()
     ? '탭해서 추측 · 두 손가락으로 확대'
     : '클릭해서 추측 · 드래그·두 손가락으로 이동 · 핀치·휠로 확대';
@@ -267,17 +437,26 @@ function updateHud() {
 }
 
 function updateHintBanner() {
-  const hint = game.continentHint;
+  if (!hasHintForConfig(activeConfig)) {
+    els.continentHint.hidden = true;
+    return;
+  }
+
+  const hint = game.activeHint;
   if (hint) {
     els.continentHint.hidden = false;
     els.continentHint.className = 'continent-hint is-revealed';
-    els.continentHint.textContent = `💡 힌트: 이곳은 ${hint}에 있습니다.`;
+    els.continentHint.textContent = isUsMap()
+      ? `💡 힌트: ${hint}`
+      : `💡 힌트: 이곳은 ${hint}에 있습니다.`;
   } else if (game.questionOver) {
     els.continentHint.hidden = true;
   } else {
     els.continentHint.hidden = false;
     els.continentHint.className = 'continent-hint is-pending';
-    els.continentHint.textContent = '2번 추측 후 대륙 힌트가 공개됩니다.';
+    els.continentHint.textContent = isUsMap()
+      ? '2번 추측 후 지역 힌트가 공개됩니다.'
+      : '2번 추측 후 대륙 힌트가 공개됩니다.';
   }
 }
 
@@ -291,38 +470,68 @@ function renderGuessList() {
 
   els.guessEmpty.hidden = true;
   const best = game.bestGuess;
+  const us = isUsMap();
+  const diff = getActiveDifficulty(activeConfig);
 
-  for (const g of game.guesses) {
+  for (const item of game.guesses) {
     const li = document.createElement('li');
     li.className = 'guess-item';
-    if (best && g.tryNumber === best.tryNumber) {
+    if (best && item.tryNumber === best.tryNumber) {
       li.classList.add('is-best');
     }
 
     const badge = document.createElement('span');
     badge.className = 'guess-try-badge';
-    badge.style.backgroundColor = g.color;
-    badge.style.color = contrastTextColor(g.color);
-    badge.textContent = String(g.tryNumber);
+    badge.style.backgroundColor = item.color;
+    badge.style.color = contrastTextColor(item.color);
+    badge.textContent = String(item.tryNumber);
 
     const dist = document.createElement('span');
     dist.className = 'guess-distance';
-    dist.textContent = `${formatNumber(g.km)} km`;
-
-    const countrySpan = document.createElement('span');
-    countrySpan.className = 'guess-country';
-    countrySpan.textContent = g.countryName ? g.countryName : '바다';
 
     const score = document.createElement('span');
     score.className = 'guess-score';
-    score.textContent = `${formatNumber(g.score)}점`;
+    score.textContent = `${formatNumber(item.score)}점`;
 
-    li.append(badge, dist, countrySpan, score);
+    if (us) {
+      const labelPlace = item.stateKo || '바다';
+      dist.textContent = item.hitPerfect
+        ? `${labelPlace} · 정답!`
+        : `${labelPlace} · ${formatNumber(item.km)} km`;
+      const spacer = document.createElement('span');
+      spacer.className = 'guess-country';
+      spacer.textContent = '';
+      li.append(badge, dist, spacer, score);
+    } else if (diff === DIFFICULTIES.EASY) {
+      const labelCont = item.continent || '바다';
+      dist.textContent = item.hitPerfect
+        ? `${labelCont} · 정답!`
+        : `${labelCont} · ${formatNumber(item.km)} km`;
+      const spacer = document.createElement('span');
+      spacer.className = 'guess-country';
+      spacer.textContent = '';
+      li.append(badge, dist, spacer, score);
+    } else if (diff === DIFFICULTIES.NORMAL) {
+      const labelCountry = item.countryKo || '바다';
+      dist.textContent = item.hitPerfect
+        ? `${labelCountry} · 정답!`
+        : `${labelCountry} · ${formatNumber(item.km)} km`;
+      const spacer = document.createElement('span');
+      spacer.className = 'guess-country';
+      spacer.textContent = '';
+      li.append(badge, dist, spacer, score);
+    } else {
+      dist.textContent = `${formatNumber(item.km)} km`;
+      const countrySpan = document.createElement('span');
+      countrySpan.className = 'guess-country';
+      countrySpan.textContent = item.countryKo || '바다';
+      li.append(badge, dist, countrySpan, score);
+    }
 
-    if (best && g.tryNumber === best.tryNumber) {
+    if (best && item.tryNumber === best.tryNumber) {
       const bestTag = document.createElement('span');
       bestTag.className = 'best-tag';
-      bestTag.textContent = '최고';
+      bestTag.textContent = item.hitPerfect ? '정답' : '최고';
       li.appendChild(bestTag);
     }
 
@@ -331,17 +540,33 @@ function renderGuessList() {
 }
 
 function showRevealBanner(summary, isLastQuestion) {
-  const { location, bestKm, score, hitPerfect } = summary;
-  els.revealTitle.textContent = `${location.name} (${location.country})`;
+  const { location, bestKm, score, hitPerfect, difficulty } = summary;
+  const us = isUsMap();
 
-  const distText = hitPerfect
-    ? `정답 적중! 최단 거리 ${formatNumber(bestKm)} km`
-    : `최단 거리 ${formatNumber(bestKm)} km`;
-  els.revealMeta.textContent = `${distText} · 획득 점수 ${formatNumber(score)}점`;
+  if (us) {
+    els.revealTitle.textContent = `${location.name} (${location.stateKo})`;
+    const distText = hitPerfect
+      ? difficulty === DIFFICULTIES.NORMAL
+        ? `정답 주 적중! (${formatNumber(bestKm)} km)`
+        : `정답 적중! 최단 거리 ${formatNumber(bestKm)} km`
+      : `최단 거리 ${formatNumber(bestKm)} km`;
+    els.revealMeta.textContent = `${distText} · 획득 점수 ${formatNumber(score)}점`;
+  } else {
+    els.revealTitle.textContent = `${location.name} (${location.country})`;
+    const distText = hitPerfect
+      ? difficulty === DIFFICULTIES.EASY
+        ? `정답 대륙(${location.continent}) 적중! (${formatNumber(bestKm)} km)`
+        : difficulty === DIFFICULTIES.NORMAL
+          ? `정답 나라 적중! (${formatNumber(bestKm)} km)`
+          : `정답 적중! 최단 거리 ${formatNumber(bestKm)} km`
+      : `최단 거리 ${formatNumber(bestKm)} km`;
+    els.revealMeta.textContent = `${distText} · 획득 점수 ${formatNumber(score)}점`;
+  }
 
   if (els.revealSourceLink) {
-    if (activeMode === GAME_MODES.LANDMARK && location.sourceUrl) {
+    if (isPhotoScene() && location.sourceUrl) {
       els.revealSourceLink.href = location.sourceUrl;
+      els.revealSourceLink.textContent = us ? '사진 출처 보기 ↗' : 'Wikimedia Commons ↗';
       els.revealSourceLink.hidden = false;
     } else {
       els.revealSourceLink.hidden = true;
@@ -354,6 +579,11 @@ function showRevealBanner(summary, isLastQuestion) {
 }
 
 function showFinalResults() {
+  const us = isUsMap();
+  const diff = getActiveDifficulty(activeConfig);
+  if (els.resultModeBadge) {
+    els.resultModeBadge.textContent = `${formatHeaderComboDesktop(activeConfig)} · 5문제 완료`;
+  }
   els.resultTotalScore.textContent = formatNumber(game.totalScore);
   els.resultMaxScore.textContent = `/ ${formatNumber(MAX_TOTAL_SCORE)}`;
   els.resultRows.innerHTML = '';
@@ -366,11 +596,19 @@ function showFinalResults() {
         <div class="place-name"></div>
         <div class="place-country"></div>
       </td>
-      <td class="col-dist">${formatNumber(item.bestKm)} km</td>
+      <td class="col-dist"></td>
       <td class="col-score">${formatNumber(item.score)}점</td>
     `;
     tr.querySelector('.place-name').textContent = item.location.name;
-    tr.querySelector('.place-country').textContent = item.location.country;
+    tr.querySelector('.place-country').textContent = us
+      ? item.location.stateKo
+      : item.location.country;
+    const showExactWin =
+      item.hitPerfect &&
+      ((us && diff === DIFFICULTIES.NORMAL) || (!us && diff !== DIFFICULTIES.HARD));
+    tr.querySelector('.col-dist').textContent = showExactWin
+      ? '정답!'
+      : `${formatNumber(item.bestKm)} km`;
     els.resultRows.appendChild(tr);
   }
 
@@ -380,25 +618,44 @@ function showFinalResults() {
 function handleMapGuess(payload) {
   if (isIntroOpen || isLightboxOpen) return;
   hideHintToast();
+
+  const map = activeMap();
   const result = game.submitGuess(payload);
   if (!result) return;
 
-  worldMap.recordGuess(result.guess);
+  map.recordGuess(result.guess);
   updateHud();
   updateHintBanner();
   renderGuessList();
 
   if (result.hintJustUnlocked && result.continentHint) {
+    if (isUsMap() && result.hintRegion && typeof usMap.setHintRegion === 'function') {
+      usMap.setHintRegion(result.hintRegion);
+    }
     showHintToast(result.continentHint);
   }
 
   if (result.questionOver && result.questionSummary) {
     hideHintToast();
     syncMapEnabled();
-    els.mapHint.textContent = '초록색 별이 실제 정답 위치입니다.';
-    worldMap.revealAnswer({
+    const diff = getActiveDifficulty(activeConfig);
+    if (isUsMap()) {
+      els.mapHint.textContent =
+        diff === DIFFICULTIES.NORMAL
+          ? '초록색 테두리와 별이 실제 정답 주와 위치입니다.'
+          : '초록색 별이 실제 정답 위치입니다.';
+    } else {
+      els.mapHint.textContent =
+        diff === DIFFICULTIES.NORMAL
+          ? '초록색 테두리와 별이 실제 정답 나라와 위치입니다.'
+          : '초록색 별이 실제 정답 위치입니다.';
+    }
+
+    map.revealAnswer({
       answer: result.questionSummary.answer,
       bestGuess: result.questionSummary.bestGuess,
+      answerState: result.questionSummary.answerState,
+      answerCountryId: result.questionSummary.answerCountryId,
     });
     showRevealBanner(result.questionSummary, result.isLastQuestion);
   }
@@ -406,13 +663,16 @@ function handleMapGuess(payload) {
 
 async function loadCurrentQuestion() {
   const seq = ++questionLoadSeq;
+  const map = activeMap();
   let loc = game.currentLocation;
   if (!loc) return;
 
   hideHintToast();
   syncMapEnabled();
   syncSceneContainers();
-  worldMap.resetQuestion();
+  syncMapContainers();
+  syncModeUiCopy();
+  map.resetQuestion();
   els.revealBanner.hidden = true;
   if (els.revealSourceLink) {
     els.revealSourceLink.hidden = true;
@@ -423,14 +683,14 @@ async function loadCurrentQuestion() {
   updateHintBanner();
   renderGuessList();
 
-  if (activeMode === GAME_MODES.LANDMARK) {
+  if (isPhotoScene()) {
     let loaded = await photoSceneViewer.loadLocation(loc);
     while (loaded && loaded.error && !loaded.stale && seq === questionLoadSeq) {
-      const replacement = landmarkReservePool.shift();
+      const replacement = photoReservePool.shift();
       if (!replacement) {
         els.sceneLoading.hidden = true;
         els.photoContainer.innerHTML =
-          '<div class="scene-error">랜드마크 사진을 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.</div>';
+          '<div class="scene-error">사진을 불러오지 못했습니다. 네트워크 연결을 확인해 주세요.</div>';
         els.mapHint.textContent = '사진 로드 실패';
         return;
       }
@@ -468,18 +728,31 @@ function startNewGame() {
   hideHintToast();
   photoSceneViewer.closeLightbox();
   els.resultModal.hidden = true;
-  syncModeToggle();
+  syncHeaderCombo();
   syncSceneContainers();
+  syncMapContainers();
+  syncModeUiCopy();
 
-  if (activeMode === GAME_MODES.LANDMARK) {
+  if (isUsMap()) {
+    if (getActivePhoto(activeConfig) === PHOTO_TYPES.SATELLITE) {
+      photoReservePool = [];
+      const picked = pickUsLocations(TOTAL_QUESTIONS);
+      game.startNewGame(picked, activeConfig);
+    } else {
+      const shuffled = pickUsLandmarks(US_LANDMARKS.length);
+      const picked = shuffled.slice(0, TOTAL_QUESTIONS);
+      photoReservePool = shuffled.slice(TOTAL_QUESTIONS);
+      game.startNewGame(picked, activeConfig);
+    }
+  } else if (getActivePhoto(activeConfig) === PHOTO_TYPES.LANDMARK) {
     const shuffled = pickLandmarks(LANDMARKS.length);
     const picked = shuffled.slice(0, TOTAL_QUESTIONS);
-    landmarkReservePool = shuffled.slice(TOTAL_QUESTIONS);
-    game.startNewGame(picked);
+    photoReservePool = shuffled.slice(TOTAL_QUESTIONS);
+    game.startNewGame(picked, activeConfig);
   } else {
-    landmarkReservePool = [];
+    photoReservePool = [];
     const picked = pickLocations(TOTAL_QUESTIONS);
-    game.startNewGame(picked);
+    game.startNewGame(picked, activeConfig);
   }
 
   loadCurrentQuestion();
@@ -502,21 +775,52 @@ if (els.hintToastClose) {
   });
 }
 
-for (const btn of els.modeToggleBtns) {
-  btn.addEventListener('click', () => {
-    const targetMode = btn.dataset.modeSwitch;
-    if (!targetMode || targetMode === activeMode) return;
-    switchMode(targetMode, { confirmIfInProgress: true });
+if (els.modeComboBtn) {
+  els.modeComboBtn.addEventListener('click', () => {
+    if (isGameInProgress()) {
+      const ok = window.confirm('진행 중인 게임을 종료하고 모드를 바꿀까요?');
+      if (!ok) return;
+    }
+    openIntro({ showRules: false });
   });
 }
 
-for (const btn of els.modeChoiceBtns) {
+for (const btn of els.mapChoiceBtns) {
   btn.addEventListener('click', () => {
-    const choice = btn.dataset.modeChoice;
-    if (!choice) return;
-    pendingIntroMode = choice;
-    saveMode(choice);
-    syncIntroModeSelection();
+    const mapChoice = btn.dataset.mapChoice;
+    if (!mapChoice) return;
+    pendingConfig.map = mapChoice;
+    saveConfig(pendingConfig);
+    syncChooserUi();
+  });
+}
+
+for (const btn of els.photoChoiceBtns) {
+  btn.addEventListener('click', () => {
+    const photoChoice = btn.dataset.photoChoice;
+    if (!photoChoice) return;
+    if (pendingConfig.map === MAP_TYPES.US) {
+      pendingConfig.usPhoto = photoChoice;
+    } else {
+      pendingConfig.worldPhoto = photoChoice;
+    }
+    saveConfig(pendingConfig);
+    syncChooserUi();
+  });
+}
+
+for (const btn of els.diffChoiceBtns) {
+  btn.addEventListener('click', () => {
+    const diffChoice = btn.dataset.diffChoice;
+    if (!diffChoice) return;
+    if (pendingConfig.map === MAP_TYPES.US) {
+      if (diffChoice === DIFFICULTIES.EASY) return;
+      pendingConfig.usDifficulty = diffChoice;
+    } else {
+      pendingConfig.worldDifficulty = diffChoice;
+    }
+    saveConfig(pendingConfig);
+    syncChooserUi();
   });
 }
 
@@ -532,18 +836,18 @@ els.helpBtn.addEventListener('click', () => {
 });
 
 els.introStartBtn.addEventListener('click', () => {
-  closeIntro({ applyPendingMode: true });
+  closeIntro({ applyPending: true });
 });
 
 els.introModal.addEventListener('click', (e) => {
   if (e.target === els.introModal) {
-    closeIntro({ applyPendingMode: !isGameInProgress() });
+    closeIntro({ applyPending: !isGameInProgress() });
   }
 });
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && isIntroOpen) {
-    closeIntro({ applyPendingMode: !isGameInProgress() });
+    closeIntro({ applyPending: !isGameInProgress() });
   }
 });
 
@@ -563,12 +867,13 @@ els.restartBtn.addEventListener('click', () => {
 
 if (els.switchModeBtn) {
   els.switchModeBtn.addEventListener('click', () => {
-    switchMode(oppositeMode(activeMode), { confirmIfInProgress: false });
+    els.resultModal.hidden = true;
+    openIntro({ showRules: false });
   });
 }
 
-function positionLegendTicks() {
-  document.querySelectorAll('.legend-tick[data-km]').forEach((el) => {
+function positionIntroLegendTicks() {
+  document.querySelectorAll('.intro-legend .legend-tick[data-km]').forEach((el) => {
     const km = Number(el.dataset.km);
     if (!Number.isFinite(km)) return;
     const pct = colorIntensityForDistance(km) * 100;
@@ -577,18 +882,18 @@ function positionLegendTicks() {
 }
 
 async function bootstrap() {
-  positionLegendTicks();
-  syncModeToggle();
+  positionIntroLegendTicks();
+  syncHeaderCombo();
   syncSceneContainers();
+  syncModeUiCopy();
 
-  // 매 접속 시 시작 화면(모드 선택)을 표시합니다.
-  // 첫 방문자는 규칙이 펼쳐져 보이고, 재방문자는 규칙을 접은 짧은 시작 화면을 표시합니다.
-  openIntro({ showRules: shouldShowIntroOnLoad() });
+  openIntro({ showRules: true });
 
   try {
-    els.mapHint.textContent = '세계 지도를 불러오는 중입니다...';
-    await worldMap.init();
+    els.mapHint.textContent = '지도를 불러오는 중입니다...';
+    await Promise.all([worldMap.init(), usMap.init()]);
     isMapReady = true;
+    syncMapContainers();
     syncMapEnabled();
     if (pendingStartAfterMapInit || !isIntroOpen) {
       startNewGame();
@@ -596,7 +901,11 @@ async function bootstrap() {
   } catch (err) {
     console.error(err);
     els.mapContainer.innerHTML =
-      '<div class="map-error">세계 지도를 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 새로고침하세요.</div>';
+      '<div class="map-error">지도를 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 새로고침하세요.</div>';
+    if (els.usMapContainer) {
+      els.usMapContainer.innerHTML =
+        '<div class="map-error">미국 지도를 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 새로고침하세요.</div>';
+    }
     els.mapHint.textContent = '지도 로드 실패';
   }
 }

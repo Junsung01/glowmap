@@ -17,6 +17,50 @@ import {
   pickLandmarks,
 } from '../src/landmarks.js';
 import {
+  US_LANDMARKS,
+  US_ALLOWED_LICENSE_PATTERN,
+  pickUsLandmarks,
+} from '../src/usstates.js';
+import { US_LOCATIONS, pickUsLocations } from '../src/uslocations.js';
+import {
+  US_STATE_KO,
+  US_STATE_REGION,
+  US_REGIONS,
+  US_LOWER48_BOUNDS,
+  scoreForUsDistance,
+  colorIntensityForUsDistance,
+  colorForUsDistance,
+  UsGameState,
+} from '../src/usgame.js';
+import { US_ATLAS_URL, US_GLOW_RADIUS_KM } from '../src/usmap.js';
+import {
+  continentForClick,
+  continentForFeature,
+  isEuropeanTurkey,
+} from '../src/continents.js';
+import { resolveCountryId } from '../src/countryids.js';
+import {
+  MAP_TYPES,
+  PHOTO_TYPES,
+  DIFFICULTIES,
+  CONFIG_STORAGE_KEY,
+  LEGACY_MODE_KEY,
+  COUNTRY_TINY_TOLERANCE_KM,
+  US_HARD_GLOW_RADIUS_KM,
+  getActivePhoto,
+  formatHeaderComboDesktop,
+  formatHeaderComboMobile,
+  loadSavedConfig,
+  saveConfig,
+  isWorldEasyCorrect,
+  isWorldNormalCorrect,
+  isWorldHardCorrect,
+  isUsNormalCorrect,
+  isUsHardCorrect,
+  isGuessCorrectForConfig,
+  ModeGameState,
+} from '../src/difficulty.js';
+import {
   GAME_MODES,
   MODE_STORAGE_KEY,
   loadSavedMode,
@@ -32,15 +76,11 @@ import {
   shouldShowIntroOnLoad,
 } from '../src/intro.js';
 
+const testQueue = [];
 const results = [];
 
 function test(name, fn) {
-  try {
-    fn();
-    results.push({ name, pass: true });
-  } catch (err) {
-    results.push({ name, pass: false, error: err?.message || String(err) });
-  }
+  testQueue.push({ name, fn });
 }
 
 function assert(cond, msg) {
@@ -432,6 +472,10 @@ test('mode: persists selected mode under glowmap.mode and defaults to satellite'
   assert(mem.get('glowmap.mode') === 'landmark', 'Should store landmark mode');
   assert(loadSavedMode(mockStorage) === GAME_MODES.LANDMARK, 'Should load saved landmark mode');
 
+  saveMode(GAME_MODES.US_STATE, mockStorage);
+  assert(mem.get('glowmap.mode') === 'usstate', 'Should store usstate mode');
+  assert(loadSavedMode(mockStorage) === GAME_MODES.US_STATE, 'Should load saved usstate mode');
+
   mem.set('glowmap.mode', 'invalid-mode');
   assert(loadSavedMode(mockStorage) === GAME_MODES.SATELLITE, 'Invalid value falls back to satellite');
 
@@ -439,16 +483,533 @@ test('mode: persists selected mode under glowmap.mode and defaults to satellite'
   assert(oppositeMode(GAME_MODES.LANDMARK) === GAME_MODES.SATELLITE, 'Opposite of landmark is satellite');
 });
 
-// --- render output ---
-const lines = results.map((r) =>
-  r.pass ? `PASS: ${r.name}` : `FAIL: ${r.name} — ${r.error}`
-);
-const failedCount = results.filter((r) => !r.pass).length;
-const summaryText = failedCount === 0 ? 'ALL PASS' : `${failedCount} FAILED`;
+// --- US states mode tests ---
+test('usstates: >=120 entries, required fields, allowed licenses, all 48 states, lower-48 bbox', () => {
+  assert(US_LANDMARKS.length >= 120, `Expected >= 120 US landmarks, got ${US_LANDMARKS.length}`);
+  const validStates = new Set(Object.keys(US_STATE_KO));
+  assert(validStates.size === 48, `Expected 48 states in US_STATE_KO, got ${validStates.size}`);
+  const validRegions = new Set(US_REGIONS);
+  const seenStates = new Set();
+  const seenNames = new Set();
 
-const outputEl = document.getElementById('test-output');
-const summaryEl = document.getElementById('test-summary');
+  const strFields = [
+    'name',
+    'nameEn',
+    'state',
+    'stateKo',
+    'region',
+    'img',
+    'file',
+    'author',
+    'license',
+    'licenseUrl',
+    'sourceUrl',
+  ];
 
-outputEl.textContent = `${lines.join('\n')}\n\n${summaryText}`;
-summaryEl.textContent = summaryText;
-summaryEl.className = failedCount === 0 ? 'pass' : 'fail';
+  for (const item of US_LANDMARKS) {
+    for (const f of strFields) {
+      assert(
+        typeof item[f] === 'string' && item[f].trim().length > 0,
+        `Missing or empty "${f}" for ${item.name || '(unnamed)'}`
+      );
+    }
+    assert(!seenNames.has(item.name), `Duplicate US landmark name: ${item.name}`);
+    seenNames.add(item.name);
+
+    assert(validStates.has(item.state), `Invalid state "${item.state}" for ${item.name}`);
+    assert(
+      item.stateKo === US_STATE_KO[item.state],
+      `Mismatched stateKo "${item.stateKo}" for ${item.state}`
+    );
+    seenStates.add(item.state);
+
+    assert(validRegions.has(item.region), `Invalid region "${item.region}" for ${item.name}`);
+    assert(
+      Number.isFinite(item.lat) &&
+        item.lat >= US_LOWER48_BOUNDS.minLat &&
+        item.lat <= US_LOWER48_BOUNDS.maxLat,
+      `lat ${item.lat} outside lower-48 bounds for ${item.name}`
+    );
+    assert(
+      Number.isFinite(item.lng) &&
+        item.lng >= US_LOWER48_BOUNDS.minLng &&
+        item.lng <= US_LOWER48_BOUNDS.maxLng,
+      `lng ${item.lng} outside lower-48 bounds for ${item.name}`
+    );
+    assert(
+      US_ALLOWED_LICENSE_PATTERN.test(item.license),
+      `Disallowed license "${item.license}" for ${item.name}`
+    );
+    assert(
+      item.img.startsWith('https://upload.wikimedia.org/') && item.img.includes('/thumb/'),
+      `Expected Wikimedia Commons thumb URL for ${item.name}, got ${item.img}`
+    );
+    assert(
+      item.sourceUrl.startsWith('https://commons.wikimedia.org/'),
+      `Expected Commons sourceUrl for ${item.name}`
+    );
+    assert(!/<[^>]+>/.test(item.author), `Unstripped HTML in author for ${item.name}`);
+  }
+
+  assert(seenStates.size === 48, `Expected all 48 contiguous states, got ${seenStates.size}`);
+
+  const picked5 = pickUsLandmarks(5);
+  assert(picked5.length === 5, `Expected 5 picked US landmarks, got ${picked5.length}`);
+  assert(new Set(picked5.map((x) => x.state)).size === 5, 'Expected 5 distinct states in a game');
+});
+
+test('usstates: every state matches a lower-48 feature name in us-atlas@3 states-10m.json', async () => {
+  const resp = await fetch(US_ATLAS_URL);
+  assert(resp.ok, `Failed to fetch us-atlas: HTTP ${resp.status}`);
+  const topo = await resp.json();
+  const geoms = topo?.objects?.states?.geometries || [];
+  const atlasLower48 = new Set(
+    geoms
+      .filter((g) => {
+        const id = Number(g.id);
+        return Number.isFinite(id) && id <= 56 && id !== 2 && id !== 15 && id !== 11;
+      })
+      .map((g) => g.properties?.name)
+      .filter(Boolean)
+  );
+  assert(atlasLower48.size === 48, `Expected 48 atlas lower-48 states, got ${atlasLower48.size}`);
+  for (const item of US_LANDMARKS) {
+    assert(
+      atlasLower48.has(item.state),
+      `State "${item.state}" not found in us-atlas lower-48 features`
+    );
+  }
+});
+
+test('usgame: scoreForUsDistance and US color curve match US scale', () => {
+  assert(scoreForUsDistance(0, false) === 5000, 'score(0) should be 5000');
+  assert(scoreForUsDistance(1800, true) === 5000, 'correct state always scores 5000');
+  assert(
+    Math.abs(scoreForUsDistance(500, false) - 1839) <= 1,
+    `Expected score(500) ≈ 1839, got ${scoreForUsDistance(500, false)}`
+  );
+  assert(
+    Math.abs(scoreForUsDistance(1000, false) - 677) <= 1,
+    `Expected score(1000) ≈ 677, got ${scoreForUsDistance(1000, false)}`
+  );
+  assert(scoreForUsDistance(2500, false) < 40, 'score(2500) should be < 40');
+
+  assert(colorForUsDistance(0).toLowerCase() === '#67000d', 'US color(0) === #67000d');
+  assert(colorForUsDistance(2000).toLowerCase() === '#fff0f0', 'US color(2000) === #fff0f0');
+  assert(colorForUsDistance(3500).toLowerCase() === '#fff0f0', 'US color(3500) === #fff0f0');
+  const t150 = colorIntensityForUsDistance(150);
+  assert(t150 >= 0.8 && t150 <= 0.9, `Expected deep red intensity at 150km, got ${t150}`);
+  const { g: g150 } = parseHexRgb(colorForUsDistance(150));
+  assert(g150 <= 40, `Expected deep red (G<=40) at 150km, got G=${g150}`);
+});
+
+test('UsGameState: instant win on correct state, region hint after 2 wrong tries, resets on advance', () => {
+  const g = new UsGameState();
+  const sample = pickUsLandmarks(5);
+  g.startNewGame(sample);
+  g.setSceneReady({ lat: sample[0].lat, lng: sample[0].lng });
+
+  const wrongState = sample[1].state;
+  const wrongStateKo = sample[1].stateKo;
+
+  const r1 = g.submitGuess({
+    lat: sample[1].lat,
+    lng: sample[1].lng,
+    stateName: wrongState,
+    stateKo: wrongStateKo,
+  });
+  assert(r1 && !r1.questionOver && !r1.hintJustUnlocked && g.regionHint === null, '1st wrong guess should not unlock hint');
+
+  const r2 = g.submitGuess({
+    lat: sample[2].lat,
+    lng: sample[2].lng,
+    stateName: sample[2].state,
+    stateKo: sample[2].stateKo,
+  });
+  assert(
+    r2 && !r2.questionOver && r2.hintJustUnlocked && g.regionHint === `${sample[0].region} 지역`,
+    `2nd wrong guess should unlock region hint "${sample[0].region} 지역", got "${g.regionHint}"`
+  );
+
+  const r3 = g.submitGuess({
+    lat: sample[0].lat + 0.8,
+    lng: sample[0].lng,
+    stateName: sample[0].state,
+    stateKo: sample[0].stateKo,
+  });
+  assert(
+    r3 && r3.questionOver && r3.guess.isCorrectState && r3.questionSummary.score === 5000,
+    'Correct state click must end question immediately with 5000'
+  );
+
+  g.advance();
+  assert(g.regionHint === null && g.guesses.length === 0, 'Advance must clear region hint and guesses');
+});
+
+// --- Continent table, country IDs, difficulty & config persistence tests ---
+test('continents: covers every non-Antarctica world-atlas 50m feature with land area', async () => {
+  const resp = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json');
+  assert(resp.ok, `Failed to fetch world-atlas: HTTP ${resp.status}`);
+  const topo = await resp.json();
+  const geoms = topo?.objects?.countries?.geometries || [];
+  const validConts = new Set(VALID_CONTINENTS);
+  let checked = 0;
+  for (const g of geoms) {
+    if (String(g.id) === '010' || g.properties?.name === 'Antarctica') continue;
+    const hasArcs =
+      (Array.isArray(g.arcs) && g.arcs.length > 0) ||
+      (Array.isArray(g.geometries) && g.geometries.length > 0);
+    if (!hasArcs) continue;
+    const cont = continentForFeature(g);
+    assert(
+      cont && validConts.has(cont),
+      `Missing or invalid continent "${cont}" for world-atlas feature id=${g.id} name=${g.properties?.name}`
+    );
+    checked += 1;
+  }
+  assert(checked >= 230, `Expected >= 230 world-atlas features checked, got ${checked}`);
+});
+
+test('continents: Russia 60°E and Turkey Thrace/Bosphorus click-point rules + ocean null', () => {
+  // Russia
+  assert(
+    continentForClick({ countryId: '643', countryName: 'Russia', lat: 55.75, lng: 37.62 }) === '유럽',
+    'Moscow (37.62°E) must be 유럽'
+  );
+  assert(
+    continentForClick({ countryId: '643', countryName: 'Russia', lat: 56.84, lng: 59.9 }) === '유럽',
+    'West of 60°E must be 유럽'
+  );
+  assert(
+    continentForClick({ countryId: '643', countryName: 'Russia', lat: 56.84, lng: 60.6 }) === '아시아',
+    'Yekaterinburg (60.6°E) must be 아시아'
+  );
+  assert(
+    continentForClick({ countryId: '643', countryName: 'Russia', lat: 43.12, lng: 131.89 }) === '아시아',
+    'Vladivostok must be 아시아'
+  );
+
+  // Turkey
+  assert(isEuropeanTurkey(41.67, 26.56) === true, 'Edirne (Thrace) must be European Turkey');
+  assert(isEuropeanTurkey(41.0083, 28.98) === true, 'Hagia Sophia (west of Bosphorus) must be European Turkey');
+  assert(isEuropeanTurkey(40.99, 29.03) === false, 'Kadikoy (east of Bosphorus) must be Asian Turkey');
+  assert(isEuropeanTurkey(39.93, 32.86) === false, 'Ankara must be Asian Turkey');
+  assert(
+    continentForClick({ countryId: '792', countryName: 'Turkey', lat: 41.01, lng: 28.97 }) === '유럽',
+    'European Istanbul must be 유럽'
+  );
+  assert(
+    continentForClick({ countryId: '792', countryName: 'Turkey', lat: 38.64, lng: 34.83 }) === '아시아',
+    'Cappadocia must be 아시아'
+  );
+
+  // Ocean click
+  assert(
+    continentForClick({ countryId: null, countryName: null, lat: 0, lng: -140 }) === null,
+    'Ocean click must have null continent'
+  );
+});
+
+test('countryids: every location and landmark resolves to a real world-atlas 50m feature id', async () => {
+  const resp = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json');
+  assert(resp.ok, `Failed to fetch world-atlas: HTTP ${resp.status}`);
+  const topo = await resp.json();
+  const geoms = topo?.objects?.countries?.geometries || [];
+  const atlasIds = new Set(geoms.filter((g) => g.id != null).map((g) => String(g.id)));
+
+  for (const loc of [...LOCATIONS, ...LANDMARKS]) {
+    const cid = resolveCountryId(loc);
+    assert(cid && atlasIds.has(cid), `Entry "${loc.name}" (${loc.country}) failed to resolve to real atlas id: ${cid}`);
+  }
+});
+
+test('difficulty: per-difficulty correctness rules including 50km tiny-country rule', () => {
+  assert(COUNTRY_TINY_TOLERANCE_KM === 50, 'Tiny-country tolerance should be 50 km');
+
+  // World easy (continent)
+  assert(isWorldEasyCorrect('유럽', '유럽') === true, 'Same continent = correct');
+  assert(isWorldEasyCorrect('아시아', '유럽') === false, 'Different continent = wrong');
+  assert(isWorldEasyCorrect(null, '유럽') === false, 'Ocean click = wrong');
+
+  // World normal (country + 50km tiny-country rule)
+  assert(isWorldNormalCorrect('250', '250', 600) === true, 'Matching country id = correct');
+  assert(isWorldNormalCorrect('458', '702', 18) === true, 'Click < 50km near tiny country (Singapore) = correct');
+  assert(isWorldNormalCorrect(null, '702', 49.9) === true, 'Ocean click < 50km near tiny island = correct');
+  assert(isWorldNormalCorrect('458', '702', 55) === false, 'Wrong country >= 50km = wrong');
+
+  // World hard (100km)
+  assert(isWorldHardCorrect(99.9) === true && isWorldHardCorrect(100) === false, 'World hard threshold is < 100km');
+
+  // US normal (state) & hard (100km)
+  assert(isUsNormalCorrect('California', 'California') === true, 'Same state = correct');
+  assert(isUsNormalCorrect('Nevada', 'California') === false, 'Different state = wrong');
+  assert(isUsHardCorrect(99) === true && isUsHardCorrect(100) === false, 'US hard threshold is < 100km');
+
+  // Unified dispatcher + ModeGameState hint skipping in world easy
+  const easyCfg = { map: MAP_TYPES.WORLD, photo: PHOTO_TYPES.LANDMARK, worldDifficulty: DIFFICULTIES.EASY, usDifficulty: DIFFICULTIES.NORMAL };
+  assert(
+    isGuessCorrectForConfig(easyCfg, { clickedContinent: '유럽', clickedCountryId: '250', km: 2000 }, { continent: '유럽', country: '독일' }, '276') === true,
+    'World easy accepts matching continent'
+  );
+
+  const st = new ModeGameState(easyCfg);
+  const euroLoc = LANDMARKS.find((l) => l.continent === '유럽');
+  st.startNewGame([euroLoc, ...LANDMARKS.slice(0, 4)], easyCfg);
+  st.setSceneReady({ lat: euroLoc.lat, lng: euroLoc.lng });
+  st.submitGuess({ lat: 35, lng: 139, countryId: '392', countryName: 'Japan' });
+  const r2 = st.submitGuess({ lat: 37, lng: 127, countryId: '410', countryName: 'South Korea' });
+  assert(!r2.hintJustUnlocked && st.activeHint === null, 'World easy must NEVER unlock continent hint');
+  const r3 = st.submitGuess({ lat: 48.8, lng: 2.3, countryId: '250', countryName: 'France' });
+  assert(r3.questionOver && r3.guess.score === 5000, 'World easy ends immediately with 5000 on correct continent');
+});
+
+test('difficulty: config persistence keeps world/US photo & difficulty separate and migrates legacy formats', () => {
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+
+  // Legacy 'landmark'
+  mem.set(LEGACY_MODE_KEY, 'landmark');
+  const fromLandmark = loadSavedConfig(mockStorage);
+  assert(
+    fromLandmark.map === MAP_TYPES.WORLD &&
+      fromLandmark.worldPhoto === PHOTO_TYPES.LANDMARK &&
+      fromLandmark.usPhoto === PHOTO_TYPES.LANDMARK &&
+      fromLandmark.worldDifficulty === DIFFICULTIES.HARD,
+    `Legacy landmark migration failed: ${JSON.stringify(fromLandmark)}`
+  );
+
+  // Legacy 'usstate'
+  mem.set(LEGACY_MODE_KEY, 'usstate');
+  const fromUs = loadSavedConfig(mockStorage);
+  assert(
+    fromUs.map === MAP_TYPES.US &&
+      fromUs.usPhoto === PHOTO_TYPES.LANDMARK &&
+      fromUs.usDifficulty === DIFFICULTIES.NORMAL,
+    `Legacy usstate migration failed: ${JSON.stringify(fromUs)}`
+  );
+
+  // Previous glowmap.config format with single `photo` key migrates cleanly to worldPhoto + usPhoto
+  mem.set(
+    CONFIG_STORAGE_KEY,
+    JSON.stringify({
+      map: MAP_TYPES.WORLD,
+      photo: PHOTO_TYPES.LANDMARK,
+      worldDifficulty: DIFFICULTIES.NORMAL,
+      usDifficulty: DIFFICULTIES.HARD,
+    })
+  );
+  const migratedPhoto = loadSavedConfig(mockStorage);
+  assert(
+    migratedPhoto.map === MAP_TYPES.WORLD &&
+      migratedPhoto.worldPhoto === PHOTO_TYPES.LANDMARK &&
+      migratedPhoto.usPhoto === PHOTO_TYPES.LANDMARK &&
+      migratedPhoto.worldDifficulty === DIFFICULTIES.NORMAL &&
+      migratedPhoto.usDifficulty === DIFFICULTIES.HARD,
+    `Single photo migration failed: ${JSON.stringify(migratedPhoto)}`
+  );
+
+  // Save separate world & US photo types and difficulties
+  saveConfig(
+    {
+      map: MAP_TYPES.US,
+      worldPhoto: PHOTO_TYPES.LANDMARK,
+      usPhoto: PHOTO_TYPES.SATELLITE,
+      worldDifficulty: DIFFICULTIES.EASY,
+      usDifficulty: DIFFICULTIES.HARD,
+    },
+    mockStorage
+  );
+  const loaded = loadSavedConfig(mockStorage);
+  assert(
+    loaded.map === MAP_TYPES.US &&
+      loaded.worldPhoto === PHOTO_TYPES.LANDMARK &&
+      loaded.usPhoto === PHOTO_TYPES.SATELLITE &&
+      getActivePhoto(loaded) === PHOTO_TYPES.SATELLITE &&
+      loaded.worldDifficulty === DIFFICULTIES.EASY &&
+      loaded.usDifficulty === DIFFICULTIES.HARD,
+    `Separate world/US photo & difficulty persistence failed: ${JSON.stringify(loaded)}`
+  );
+
+  // Header combo labels for US satellite
+  assert(
+    formatHeaderComboDesktop(loaded) === '🇺🇸 미국 · 🛰️ 위성 · 어려움',
+    `Unexpected US sat desktop combo: ${formatHeaderComboDesktop(loaded)}`
+  );
+  assert(
+    formatHeaderComboMobile(loaded) === '🇺🇸🛰️ 어려움',
+    `Unexpected US sat mobile combo: ${formatHeaderComboMobile(loaded)}`
+  );
+
+  // US hard glow radius is 150 km
+  assert(
+    US_HARD_GLOW_RADIUS_KM === 150 && US_GLOW_RADIUS_KM === 150,
+    `Expected US hard glow radius 150km, got difficulty=${US_HARD_GLOW_RADIUS_KM}, usmap=${US_GLOW_RADIUS_KM}`
+  );
+
+  // Corrupted JSON fallback
+  mem.set(CONFIG_STORAGE_KEY, '{broken json');
+  mem.set(LEGACY_MODE_KEY, 'unknown-garbage');
+  const fallback = loadSavedConfig(mockStorage);
+  assert(
+    fallback.map === MAP_TYPES.WORLD &&
+      fallback.worldPhoto === PHOTO_TYPES.SATELLITE &&
+      fallback.usPhoto === PHOTO_TYPES.LANDMARK &&
+      fallback.worldDifficulty === DIFFICULTIES.HARD &&
+      fallback.usDifficulty === DIFFICULTIES.NORMAL,
+    `Invalid fallback failed: ${JSON.stringify(fallback)}`
+  );
+});
+
+test('uslocations: >=120 entries, required shape, >=2 per contiguous state, unique names, valid regions', () => {
+  assert(US_LOCATIONS.length >= 120, `Expected >= 120 US satellite locations, got ${US_LOCATIONS.length}`);
+  const validStates = new Set(Object.keys(US_STATE_KO));
+  const validRegions = new Set(US_REGIONS);
+  const countsByState = new Map();
+  const seenNames = new Set();
+
+  for (const state of validStates) {
+    assert(
+      validRegions.has(US_STATE_REGION[state]),
+      `US_STATE_REGION missing valid region for ${state}`
+    );
+    countsByState.set(state, 0);
+  }
+
+  for (const item of US_LOCATIONS) {
+    assert(typeof item.name === 'string' && item.name.trim().length > 0, 'name must be non-empty');
+    assert(!seenNames.has(item.name), `Duplicate US satellite spot name: ${item.name}`);
+    seenNames.add(item.name);
+
+    assert(validStates.has(item.state), `Invalid state "${item.state}" for ${item.name}`);
+    assert(
+      item.stateKo === US_STATE_KO[item.state],
+      `Mismatched stateKo "${item.stateKo}" for ${item.state}`
+    );
+    assert(
+      validRegions.has(item.region) && item.region === US_STATE_REGION[item.state],
+      `Region mismatch "${item.region}" for ${item.state} (${item.name})`
+    );
+    assert(
+      Number.isFinite(item.lat) &&
+        item.lat >= US_LOWER48_BOUNDS.minLat &&
+        item.lat <= US_LOWER48_BOUNDS.maxLat,
+      `lat ${item.lat} outside lower-48 bounds for ${item.name}`
+    );
+    assert(
+      Number.isFinite(item.lng) &&
+        item.lng >= US_LOWER48_BOUNDS.minLng &&
+        item.lng <= US_LOWER48_BOUNDS.maxLng,
+      `lng ${item.lng} outside lower-48 bounds for ${item.name}`
+    );
+    countsByState.set(item.state, countsByState.get(item.state) + 1);
+  }
+
+  for (const [state, count] of countsByState.entries()) {
+    assert(count >= 2, `Expected >= 2 US satellite spots in ${state}, got ${count}`);
+  }
+
+  const picked5 = pickUsLocations(5);
+  assert(picked5.length === 5, `Expected 5 picked US satellite spots, got ${picked5.length}`);
+  assert(new Set(picked5.map((x) => x.state)).size === 5, 'Expected 5 distinct states in US satellite game');
+});
+
+test('uslocations: every spot lies inside its state polygon in us-atlas@3 states-10m.json', async () => {
+  const d3 = window.d3;
+  const topojson = window.topojson;
+  assert(d3 && topojson, 'tests.html must load d3 and topojson-client');
+
+  const resp = await fetch(US_ATLAS_URL);
+  assert(resp.ok, `Failed to fetch us-atlas: HTTP ${resp.status}`);
+  const topo = await resp.json();
+  const statesGeo = topojson.feature(topo, topo.objects.states);
+  const byName = new Map();
+  for (const feat of statesGeo.features) {
+    if (feat?.properties?.name) {
+      byName.set(feat.properties.name, feat);
+    }
+  }
+
+  for (const item of US_LOCATIONS) {
+    const feat = byName.get(item.state);
+    assert(feat, `Missing us-atlas feature for state ${item.state}`);
+    assert(
+      d3.geoContains(feat, [item.lng, item.lat]),
+      `US satellite spot "${item.name}" (${item.lat}, ${item.lng}) is outside ${item.state} polygon`
+    );
+  }
+});
+
+test('difficulty: ModeGameState exposes raw hintRegion on US mode after 2 wrong tries and clears on advance', () => {
+  const cfg = {
+    map: MAP_TYPES.US,
+    worldPhoto: PHOTO_TYPES.SATELLITE,
+    usPhoto: PHOTO_TYPES.SATELLITE,
+    worldDifficulty: DIFFICULTIES.HARD,
+    usDifficulty: DIFFICULTIES.NORMAL,
+  };
+  const st = new ModeGameState(cfg);
+  const sample = pickUsLocations(5);
+  st.startNewGame(sample, cfg);
+  st.setSceneReady({ lat: sample[0].lat, lng: sample[0].lng });
+
+  const r1 = st.submitGuess({
+    lat: sample[1].lat,
+    lng: sample[1].lng,
+    stateName: sample[1].state,
+    stateKo: sample[1].stateKo,
+  });
+  assert(!r1.hintJustUnlocked && r1.hintRegion === null, '1st wrong US try must not expose hintRegion');
+
+  const r2 = st.submitGuess({
+    lat: sample[2].lat,
+    lng: sample[2].lng,
+    stateName: sample[2].state,
+    stateKo: sample[2].stateKo,
+  });
+  assert(
+    r2.hintJustUnlocked &&
+      r2.hintRegion === sample[0].region &&
+      r2.continentHint === `${sample[0].region} 지역`,
+    `2nd wrong US try must expose raw hintRegion "${sample[0].region}", got "${r2.hintRegion}"`
+  );
+
+  const r3 = st.submitGuess({
+    lat: sample[0].lat,
+    lng: sample[0].lng,
+    stateName: sample[0].state,
+    stateKo: sample[0].stateKo,
+  });
+  assert(r3.questionOver && r3.guess.score === 5000, 'Correct US state must end with 5000');
+  st.advance();
+  assert(st.activeHint === null && st.guesses.length === 0, 'Advance must clear US hint');
+});
+
+// --- run all tests & render output ---
+async function runAllTests() {
+  for (const t of testQueue) {
+    try {
+      await t.fn();
+      results.push({ name: t.name, pass: true });
+    } catch (err) {
+      results.push({ name: t.name, pass: false, error: err?.message || String(err) });
+    }
+  }
+
+  const lines = results.map((r) =>
+    r.pass ? `PASS: ${r.name}` : `FAIL: ${r.name} — ${r.error}`
+  );
+  const failedCount = results.filter((r) => !r.pass).length;
+  const summaryText = failedCount === 0 ? 'ALL PASS' : `${failedCount} FAILED`;
+
+  const outputEl = document.getElementById('test-output');
+  const summaryEl = document.getElementById('test-summary');
+
+  outputEl.textContent = `${lines.join('\n')}\n\n${summaryText}`;
+  summaryEl.textContent = summaryText;
+  summaryEl.className = failedCount === 0 ? 'pass' : 'fail';
+}
+
+runAllTests();

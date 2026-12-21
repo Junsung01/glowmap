@@ -1,6 +1,7 @@
 export const GAME_MODES = Object.freeze({
   SATELLITE: 'satellite',
   LANDMARK: 'landmark',
+  US_STATE: 'usstate',
 });
 
 export const MODE_STORAGE_KEY = 'glowmap.mode';
@@ -19,7 +20,11 @@ function defaultStorage() {
  * @returns {boolean}
  */
 export function isValidMode(mode) {
-  return mode === GAME_MODES.SATELLITE || mode === GAME_MODES.LANDMARK;
+  return (
+    mode === GAME_MODES.SATELLITE ||
+    mode === GAME_MODES.LANDMARK ||
+    mode === GAME_MODES.US_STATE
+  );
 }
 
 /**
@@ -66,5 +71,7 @@ export function oppositeMode(mode) {
  * @returns {string}
  */
 export function modeDisplayLabel(mode) {
-  return mode === GAME_MODES.LANDMARK ? '🏛️ 랜드마크 모드' : '🛰️ 위성 모드';
+  if (mode === GAME_MODES.US_STATE) return '🇺🇸 미국 주 모드';
+  if (mode === GAME_MODES.LANDMARK) return '🏛️ 랜드마크 모드';
+  return '🛰️ 위성 모드';
 }

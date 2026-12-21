@@ -14,36 +14,19 @@
     <header class="topbar">
       <div class="brand-group">
         <h1 class="brand-title">Glowmap</h1>
-        <div
-          id="mode-toggle"
-          class="mode-toggle"
-          role="group"
-          aria-label="모드 바꾸기"
-          title="모드 바꾸기"
+        <button
+          id="mode-combo-btn"
+          type="button"
+          class="mode-combo-btn"
+          title="모드 및 난이도 바꾸기"
+          aria-label="모드 및 난이도 바꾸기"
+          aria-haspopup="dialog"
+          aria-controls="intro-modal"
         >
-          <button
-            id="mode-btn-satellite"
-            type="button"
-            class="mode-toggle-btn is-active"
-            data-mode-switch="satellite"
-            aria-pressed="true"
-            title="모드 바꾸기"
-            aria-label="위성 모드로 바꾸기"
-          >
-            🛰️ 위성
-          </button>
-          <button
-            id="mode-btn-landmark"
-            type="button"
-            class="mode-toggle-btn"
-            data-mode-switch="landmark"
-            aria-pressed="false"
-            title="모드 바꾸기"
-            aria-label="랜드마크 모드로 바꾸기"
-          >
-            🏛️ 랜드마크
-          </button>
-        </div>
+          <span id="combo-text-desktop" class="combo-text-desktop">🌍 세계 · 🛰️ 위성 · 어려움</span>
+          <span id="combo-text-mobile" class="combo-text-mobile">🌍🛰️ 어려움</span>
+          <span class="combo-caret" aria-hidden="true">▾</span>
+        </button>
         <button
           id="help-btn"
           type="button"
@@ -110,7 +93,7 @@
         <div class="guess-panel">
           <div class="guess-panel-header">
             <h2>이번 문제 추측 기록</h2>
-            <span class="guess-rule">기회 5회 · 100km 이내 즉시 정답</span>
+            <span id="guess-rule" class="guess-rule">기회 5회 · 100km 이내 즉시 정답</span>
           </div>
           <div id="continent-hint" class="continent-hint is-pending" role="status" aria-live="polite">
             2번 추측 후 대륙 힌트가 공개됩니다.
@@ -122,17 +105,18 @@
         </div>
       </section>
 
-      <section class="panel map-panel" aria-label="세계 지도">
+      <section class="panel map-panel" aria-label="지도">
         <div class="map-toolbar">
           <span id="map-hint" class="map-hint">세계 지도를 준비하는 중...</span>
           <div class="color-legend" aria-label="거리별 색상 범례">
             <span
+              id="legend-far-label"
               class="legend-label-tip"
               title="7,000km ≈ 서울–두바이(약 6,800km)보다 조금 더 먼 거리"
             >7,000km+</span>
             <span class="legend-bar-wrap" aria-hidden="true">
               <span class="legend-bar"></span>
-              <span class="legend-ticks">
+              <span id="map-legend-ticks" class="legend-ticks">
                 <span class="legend-tick" data-km="5000" style="left: 12%">5,000</span>
                 <span class="legend-tick" data-km="1500" style="left: 65%">1,500</span>
                 <span class="legend-tick" data-km="300" style="left: 92%">300</span>
@@ -142,6 +126,7 @@
           </div>
         </div>
         <div id="worldmap-container" class="worldmap-container"></div>
+        <div id="usmap-container" class="worldmap-container" hidden></div>
         <div
           id="hint-toast"
           class="hint-toast"
@@ -158,7 +143,7 @@
             ✕
           </button>
           <div class="hint-toast-title">💡 힌트</div>
-          <div class="hint-toast-body">
+          <div id="hint-toast-body" class="hint-toast-body">
             이곳은 <strong id="hint-toast-continent"></strong>에 있습니다.
           </div>
         </div>
@@ -181,25 +166,85 @@
         </div>
 
         <div class="intro-body">
-          <div class="mode-picker" role="group" aria-label="게임 모드 선택">
-            <button
-              type="button"
-              class="mode-choice"
-              data-mode-choice="satellite"
-              aria-pressed="true"
-            >
-              <span class="mode-choice-title">🛰️ 위성 모드</span>
-              <span class="mode-choice-desc">하늘에서 본 위성사진으로 위치를 추리해요</span>
-            </button>
-            <button
-              type="button"
-              class="mode-choice"
-              data-mode-choice="landmark"
-              aria-pressed="false"
-            >
-              <span class="mode-choice-title">🏛️ 랜드마크 모드</span>
-              <span class="mode-choice-desc">세계 유명 랜드마크 사진을 보고 맞혀요</span>
-            </button>
+          <div class="chooser-section">
+            <div class="chooser-label">1. 지도 선택</div>
+            <div class="chooser-grid chooser-grid-2" role="group" aria-label="지도 선택">
+              <button
+                type="button"
+                class="mode-choice"
+                data-map-choice="world"
+                aria-pressed="true"
+              >
+                <span class="mode-choice-title">🌍 세계</span>
+                <span class="mode-choice-desc">전 세계 지도에서 위치를 맞혀요</span>
+              </button>
+              <button
+                type="button"
+                class="mode-choice"
+                data-map-choice="us"
+                aria-pressed="false"
+              >
+                <span class="mode-choice-title">🇺🇸 미국</span>
+                <span class="mode-choice-desc">미국 본토 48개 주 지도에서 맞혀요</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="intro-photo-group" class="chooser-section">
+            <div class="chooser-label">2. 사진 종류</div>
+            <div class="chooser-grid chooser-grid-2" role="group" aria-label="사진 종류">
+              <button
+                type="button"
+                class="mode-choice"
+                data-photo-choice="satellite"
+                aria-pressed="true"
+              >
+                <span class="mode-choice-title">🛰️ 위성</span>
+                <span class="mode-choice-desc">하늘에서 내려다본 위성사진</span>
+              </button>
+              <button
+                type="button"
+                class="mode-choice"
+                data-photo-choice="landmark"
+                aria-pressed="false"
+              >
+                <span class="mode-choice-title">🏛️ 랜드마크</span>
+                <span class="mode-choice-desc" data-photo-desc="landmark">전 세계 명소의 실제 사진</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="intro-diff-group" class="chooser-section">
+            <div id="intro-diff-label" class="chooser-label">3. 난이도</div>
+            <div id="intro-diff-grid" class="chooser-grid chooser-grid-3" role="group" aria-label="난이도 선택">
+              <button
+                type="button"
+                class="mode-choice"
+                data-diff-choice="easy"
+                aria-pressed="false"
+              >
+                <span class="mode-choice-title">쉬움</span>
+                <span class="mode-choice-desc" data-diff-desc="easy">대륙만 맞히면 정답</span>
+              </button>
+              <button
+                type="button"
+                class="mode-choice"
+                data-diff-choice="normal"
+                aria-pressed="false"
+              >
+                <span class="mode-choice-title">보통</span>
+                <span class="mode-choice-desc" data-diff-desc="normal">나라를 맞히면 정답</span>
+              </button>
+              <button
+                type="button"
+                class="mode-choice"
+                data-diff-choice="hard"
+                aria-pressed="true"
+              >
+                <span class="mode-choice-title">어려움</span>
+                <span class="mode-choice-desc" data-diff-desc="hard">100km 이내로 찍어야 정답</span>
+              </button>
+            </div>
           </div>
 
           <button
@@ -214,54 +259,54 @@
 
           <div id="intro-rules-section" class="intro-rules-section">
             <ol class="intro-steps">
-            <li>
-              <span class="intro-step-num" aria-hidden="true">1</span>
-              <div class="intro-step-text">
-                위성사진이나 랜드마크 사진을 보고 장소를 추리하세요. (확대 가능)
-              </div>
-            </li>
-            <li>
-              <span class="intro-step-num" aria-hidden="true">2</span>
-              <div class="intro-step-text">
-                세계 지도에서 위치를 클릭하세요.
-              </div>
-            </li>
-            <li>
-              <span class="intro-step-num" aria-hidden="true">3</span>
-              <div class="intro-step-text">
-                <div>
-                  가까울수록 클릭한 지점 주변이 진한 빨강으로 물들어요. 1,500km 안쪽이면 꽤 진하고, 7,000km 이상이면 흰색이에요.
+              <li>
+                <span class="intro-step-num" aria-hidden="true">1</span>
+                <div class="intro-step-text">
+                  위성사진이나 명소 사진을 보고 장소를 추리하세요. (확대 가능)
                 </div>
-                <div class="color-legend intro-legend" aria-label="거리별 색상 범례">
-                  <span
-                    class="legend-label-tip"
-                    title="7,000km ≈ 서울–두바이(약 6,800km)보다 조금 더 먼 거리"
-                  >7,000km+</span>
-                  <span class="legend-bar-wrap" aria-hidden="true">
-                    <span class="legend-bar"></span>
-                    <span class="legend-ticks">
-                      <span class="legend-tick" data-km="5000" style="left: 12%">5,000</span>
-                      <span class="legend-tick" data-km="1500" style="left: 65%">1,500</span>
-                      <span class="legend-tick" data-km="300" style="left: 92%">300</span>
+              </li>
+              <li>
+                <span class="intro-step-num" aria-hidden="true">2</span>
+                <div class="intro-step-text">
+                  지도에서 위치를 클릭하세요. 문제당 기회 5번, 가장 높은 점수가 반영되며 총 5문제(만점 25,000점)입니다.
+                </div>
+              </li>
+              <li>
+                <span class="intro-step-num" aria-hidden="true">3</span>
+                <div class="intro-step-text">
+                  <div>
+                    가까울수록 진한 빨강으로 물들어요. (세계: 7,000km+ 흰색 · 미국: 2,000km+ 흰색)
+                  </div>
+                  <div class="color-legend intro-legend" aria-label="거리별 색상 범례">
+                    <span
+                      class="legend-label-tip"
+                      title="7,000km ≈ 서울–두바이(약 6,800km)보다 조금 더 먼 거리"
+                    >7,000km+</span>
+                    <span class="legend-bar-wrap" aria-hidden="true">
+                      <span class="legend-bar"></span>
+                      <span class="legend-ticks">
+                        <span class="legend-tick" data-km="5000" style="left: 12%">5,000</span>
+                        <span class="legend-tick" data-km="1500" style="left: 65%">1,500</span>
+                        <span class="legend-tick" data-km="300" style="left: 92%">300</span>
+                      </span>
                     </span>
-                  </span>
-                  <span>가까움</span>
+                    <span>가까움</span>
+                  </div>
                 </div>
-              </div>
-            </li>
-            <li>
-              <span class="intro-step-num" aria-hidden="true">4</span>
-              <div class="intro-step-text">
-                문제당 기회 5번, 가장 가까운 추측이 점수가 됩니다 (최대 5,000점). 2번 추측 후 대륙 힌트가 공개돼요. 100km 이내면 바로 정답!
-              </div>
-            </li>
-            <li>
-              <span class="intro-step-num" aria-hidden="true">5</span>
-              <div class="intro-step-text">
-                총 5문제, 만점 25,000점.
-              </div>
-            </li>
-          </ol>
+              </li>
+              <li>
+                <span class="intro-step-num" aria-hidden="true">4</span>
+                <div class="intro-step-text">
+                  <strong>🌍 세계 지도</strong> — 쉬움: 정답 대륙 클릭 시 즉시 5,000점(힌트 없음) · 보통: 정답 나라 클릭(또는 50km 이내) 시 5,000점 · 어려움: 100km 이내 즉시 5,000점(300km 글로우). 보통·어려움은 2번 오답 후 대륙 힌트 공개.
+                </div>
+              </li>
+              <li>
+                <span class="intro-step-num" aria-hidden="true">5</span>
+                <div class="intro-step-text">
+                  <strong>🇺🇸 미국 지도 (위성·랜드마크)</strong> — 보통: 정답 주 클릭 시 즉시 5,000점(주 전체 채움) · 어려움: 100km 이내 즉시 5,000점(150km 글로우). 4개 권역(북동부·중서부·남부·서부) 경계가 표시되며, 2번 오답 후 해당 권역이 지도에 강조되고 힌트가 공개됩니다.
+                </div>
+              </li>
+            </ol>
           </div>
         </div>
 
@@ -283,7 +328,7 @@
     >
       <div class="modal-card">
         <div class="modal-header">
-          <p class="modal-eyebrow">5문제 완료</p>
+          <p id="result-mode-badge" class="modal-eyebrow">5문제 완료</p>
           <h2 id="result-heading">최종 점수</h2>
           <div class="final-score-line">
             <span id="result-total-score" class="final-score-num">0</span>
