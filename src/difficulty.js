@@ -39,7 +39,7 @@ export const LEGACY_MODE_KEY = 'glowmap.mode';
 
 export const COUNTRY_TINY_TOLERANCE_KM = 50;
 export const WORLD_HARD_PERFECT_KM = PERFECT_DISTANCE_KM; // 300 km
-export const US_HARD_PERFECT_KM = 300;
+export const US_HARD_PERFECT_KM = 100;
 export const US_HARD_GLOW_RADIUS_KM = 150;
 
 export const WRONG_CLICK_SCORE_CAP = 500;
@@ -396,7 +396,7 @@ export function ruleSummaryForConfig(config) {
   const diff = getActiveDifficulty(config);
   if (config.map === MAP_TYPES.US) {
     return diff === DIFFICULTIES.HARD
-      ? '기회 5회 · 300km 이내 즉시 만점'
+      ? '기회 5회 · 100km 이내 즉시 만점'
       : '기회 5회 · 주 맞히기 · 가까울수록 보너스';
   }
   if (diff === DIFFICULTIES.EASY) return '기회 5회 · 대륙 맞히기 · 가까울수록 보너스';

@@ -772,7 +772,7 @@ test('difficulty: per-difficulty correctness rules including 50km tiny-country r
   // US normal (state) & hard (300km)
   assert(isUsNormalCorrect('California', 'California') === true, 'Same state = correct');
   assert(isUsNormalCorrect('Nevada', 'California') === false, 'Different state = wrong');
-  assert(isUsHardCorrect(299) === true && isUsHardCorrect(300) === false, 'US hard threshold is < 300km');
+  assert(isUsHardCorrect(99) === true && isUsHardCorrect(100) === false, 'US hard threshold is < 100km');
 
   // Unified dispatcher + ModeGameState hint skipping in world easy
   const easyCfg = { map: MAP_TYPES.WORLD, photo: PHOTO_TYPES.LANDMARK, worldDifficulty: DIFFICULTIES.EASY, usDifficulty: DIFFICULTIES.NORMAL };
@@ -841,8 +841,8 @@ test('difficulty: scoreForAttempt matches attempt base + accuracy bonus formula,
     'World hard miss must use unchanged world distance score'
   );
   assert(
-    scoreForAttempt({ map: MAP_TYPES.US, difficulty: DIFFICULTIES.HARD, tryIndex: 3, correct: true, km: 250 }) === 5000,
-    'US hard correct (<300km) must be 5000'
+    scoreForAttempt({ map: MAP_TYPES.US, difficulty: DIFFICULTIES.HARD, tryIndex: 3, correct: true, km: 80 }) === 5000,
+    'US hard correct (<100km) must be 5000'
   );
   assert(
     scoreForAttempt({ map: MAP_TYPES.US, difficulty: DIFFICULTIES.HARD, tryIndex: 0, correct: false, km: 500 }) === scoreForUsDistance(500, false),

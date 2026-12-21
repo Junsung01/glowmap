@@ -413,6 +413,10 @@ function syncChooserUi() {
     els.introDiffGrid.classList.toggle('chooser-grid-2', isUs);
     els.introDiffGrid.classList.toggle('chooser-grid-3', !isUs);
   }
+  const diffHardDesc = document.querySelector('[data-diff-desc="hard"]');
+  if (diffHardDesc) {
+    diffHardDesc.textContent = isUs ? '100km 이내면 만점' : '300km 이내면 만점';
+  }
   if (els.diffNormalDesc) {
     els.diffNormalDesc.textContent = isUs
       ? '주 맞히기 · 정확한 위치에 가까울수록 고득점'
@@ -737,7 +741,7 @@ function showRevealBanner(summary, isLastQuestion) {
     const exactKm = formatNumber(correctGuess.km);
     els.revealMeta.textContent = `${tryNum}번째에 정답! 기본 ${formatNumber(baseScore)}점 + 정확도 ${formatNumber(accuracyBonus)}점 (실제 위치까지 ${exactKm} km)`;
   } else if (hitPerfect) {
-    els.revealMeta.textContent = `300km 이내 만점! 최단 거리 ${formatNumber(bestKm)} km · 획득 점수 ${formatNumber(score)}점`;
+    els.revealMeta.textContent = `${us ? 100 : 300}km 이내 만점! 최단 거리 ${formatNumber(bestKm)} km · 획득 점수 ${formatNumber(score)}점`;
   } else {
     els.revealMeta.textContent = `최단 거리 ${formatNumber(bestKm)} km · 획득 점수 ${formatNumber(score)}점`;
   }
@@ -878,7 +882,11 @@ function setResultSubmitFeedback(message, kind = 'error', { showNoPhotoFallback 
   els.resultSubmitFeedback.hidden = false;
   els.resultSubmitFeedback.textContent = message;
   els.resultSubmitFeedback.className =
-    kind === 'success' ? 'rank-feedback is-success' : 'rank-feedback is-error';
+    kind === 'success'
+      ? 'rank-feedback is-success'
+      : kind === 'info'
+        ? 'rank-feedback'
+        : 'rank-feedback is-error';
 }
 
 async function refreshResultLeaderboard({ highlightNickname = null, myScore = null } = {}) {
@@ -1002,7 +1010,14 @@ function showFinalResults() {
   setResultSubmitFeedback('');
 
   els.resultModal.hidden = false;
-  refreshResultLeaderboard();
+
+  // 저장된 프로필(유효한 닉네임)이 있으면 결과 화면이 뜨는 즉시 자동으로 랭킹에 등록합니다.
+  const autoNick = loadSavedNickname().trim();
+  if (autoNick && validateNickname(autoNick).ok) {
+    performResultRankSubmit({ auto: true });
+  } else {
+    refreshResultLeaderboard();
+  }
 }
 
 function syncLeaderboardModalPickers() {
@@ -1582,7 +1597,7 @@ for (const btn of els.lbDiffBtns) {
   });
 }
 
-async function performResultRankSubmit({ skipPhoto = false } = {}) {
+async function performResultRankSubmit({ skipPhoto = false, auto = false } = {}) {
   if (resultSubmitted) return;
 
   const rawName = els.resultNicknameInput ? els.resultNicknameInput.value : '';
@@ -1604,6 +1619,7 @@ async function performResultRankSubmit({ skipPhoto = false } = {}) {
     els.resultSubmitBtn.disabled = true;
     els.resultSubmitBtn.textContent = '등록 중…';
   }
+  if (auto) setResultSubmitFeedback('랭킹에 자동 등록하는 중…', 'info');
 
   try {
     const submitted = skipPhoto
@@ -1649,7 +1665,7 @@ async function performResultRankSubmit({ skipPhoto = false } = {}) {
       els.resultSubmitBtn.textContent = '등록 완료!';
     }
     syncResultAvatarPickerUi();
-    setResultSubmitFeedback('등록 완료!', 'success');
+    setResultSubmitFeedback(auto ? '랭킹에 자동 등록됐어요!' : '등록 완료!', 'success');
     await refreshResultLeaderboard({
       highlightNickname: resultSubmittedNickname,
       myScore: resultSubmittedScore,
