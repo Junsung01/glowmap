@@ -137,15 +137,15 @@ test('scoreForDistance: score(0) === 5000', () => {
   assert(s === 5000, `Expected 5000, got ${s}`);
 });
 
-test('scoreForDistance: score(10) and score(99) === 5000 (< 100km bonus)', () => {
+test('scoreForDistance: score(10) and score(299) === 5000 (< 300km bonus)', () => {
   const s = scoreForDistance(10);
   assert(s === 5000, `Expected 5000, got ${s}`);
-  assert(scoreForDistance(99) === 5000, 'score(99) should be 5000');
-  assert(scoreForDistance(150) < 5000, 'score(150) should be below 5000');
+  assert(scoreForDistance(299) === 5000, 'score(299) should be 5000');
+  assert(scoreForDistance(300) < 5000, 'score(300) should be below 5000');
 });
 
-test('PERFECT_DISTANCE_KM: geo.js and game.js agree (100km)', () => {
-  assert(GEO_PERFECT_KM === 100 && GAME_PERFECT_KM === 100, `geo=${GEO_PERFECT_KM} game=${GAME_PERFECT_KM}`);
+test('PERFECT_DISTANCE_KM: geo.js and game.js agree (300km)', () => {
+  assert(GEO_PERFECT_KM === 300 && GAME_PERFECT_KM === 300, `geo=${GEO_PERFECT_KM} game=${GAME_PERFECT_KM}`);
 });
 
 test('scoreForDistance: score(2000) ≈ 1839', () => {
@@ -312,7 +312,7 @@ test('locations: every location has a valid Korean continent from the 6 continen
   assert(seen.size === 6, `Expected all 6 continents represented, got ${seen.size}`);
 });
 
-test('GameState: ignores guesses before sceneReady, scores best try, ends early under 100km', () => {
+test('GameState: ignores guesses before sceneReady, scores best try, ends early under 300km', () => {
   const game = new GameState();
   const sample = LOCATIONS.slice(0, 5);
   game.startNewGame(sample);
@@ -324,7 +324,7 @@ test('GameState: ignores guesses before sceneReady, scores best try, ends early 
   assert(r1 !== null && !r1.questionOver, 'First far guess should continue');
 
   const r2 = game.submitGuess({ lat: sample[0].lat + 0.05, lng: sample[0].lng });
-  assert(r2 !== null && r2.questionOver && r2.currentBestScore === 5000, 'Guess < 100km should end question with 5000');
+  assert(r2 !== null && r2.questionOver && r2.currentBestScore === 5000, 'Guess < 300km should end question with 5000');
   assert(game.continentHint === null, 'Hint should not reveal when question ends on 2nd guess');
   assert(game.submitGuess({ lat: 0, lng: 0 }) === null, 'Should ignore after questionOver');
 });
@@ -737,13 +737,13 @@ test('difficulty: per-difficulty correctness rules including 50km tiny-country r
   assert(isWorldNormalCorrect(null, '702', 49.9) === true, 'Ocean click < 50km near tiny island = correct');
   assert(isWorldNormalCorrect('458', '702', 55) === false, 'Wrong country >= 50km = wrong');
 
-  // World hard (100km)
-  assert(isWorldHardCorrect(99.9) === true && isWorldHardCorrect(100) === false, 'World hard threshold is < 100km');
+  // World hard (300km)
+  assert(isWorldHardCorrect(299.9) === true && isWorldHardCorrect(300) === false, 'World hard threshold is < 300km');
 
-  // US normal (state) & hard (100km)
+  // US normal (state) & hard (300km)
   assert(isUsNormalCorrect('California', 'California') === true, 'Same state = correct');
   assert(isUsNormalCorrect('Nevada', 'California') === false, 'Different state = wrong');
-  assert(isUsHardCorrect(99) === true && isUsHardCorrect(100) === false, 'US hard threshold is < 100km');
+  assert(isUsHardCorrect(299) === true && isUsHardCorrect(300) === false, 'US hard threshold is < 300km');
 
   // Unified dispatcher + ModeGameState hint skipping in world easy
   const easyCfg = { map: MAP_TYPES.WORLD, photo: PHOTO_TYPES.LANDMARK, worldDifficulty: DIFFICULTIES.EASY, usDifficulty: DIFFICULTIES.NORMAL };

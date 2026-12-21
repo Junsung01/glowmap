@@ -496,7 +496,9 @@ function renderGuessList() {
     if (us) {
       const labelPlace = item.stateKo || '바다';
       dist.textContent = item.hitPerfect
-        ? `${labelPlace} · 정답!`
+        ? diff === DIFFICULTIES.HARD
+          ? `${labelPlace} · ${formatNumber(item.km)} km · 만점!`
+          : `${labelPlace} · 정답!`
         : `${labelPlace} · ${formatNumber(item.km)} km`;
       const spacer = document.createElement('span');
       spacer.className = 'guess-country';
@@ -531,7 +533,7 @@ function renderGuessList() {
     if (best && item.tryNumber === best.tryNumber) {
       const bestTag = document.createElement('span');
       bestTag.className = 'best-tag';
-      bestTag.textContent = item.hitPerfect ? '정답' : '최고';
+      bestTag.textContent = item.hitPerfect ? (diff === DIFFICULTIES.HARD ? '만점' : '정답') : '최고';
       li.appendChild(bestTag);
     }
 
@@ -548,7 +550,7 @@ function showRevealBanner(summary, isLastQuestion) {
     const distText = hitPerfect
       ? difficulty === DIFFICULTIES.NORMAL
         ? `정답 주 적중! (${formatNumber(bestKm)} km)`
-        : `정답 적중! 최단 거리 ${formatNumber(bestKm)} km`
+        : `300km 이내 만점! 최단 거리 ${formatNumber(bestKm)} km`
       : `최단 거리 ${formatNumber(bestKm)} km`;
     els.revealMeta.textContent = `${distText} · 획득 점수 ${formatNumber(score)}점`;
   } else {
@@ -558,7 +560,7 @@ function showRevealBanner(summary, isLastQuestion) {
         ? `정답 대륙(${location.continent}) 적중! (${formatNumber(bestKm)} km)`
         : difficulty === DIFFICULTIES.NORMAL
           ? `정답 나라 적중! (${formatNumber(bestKm)} km)`
-          : `정답 적중! 최단 거리 ${formatNumber(bestKm)} km`
+          : `300km 이내 만점! 최단 거리 ${formatNumber(bestKm)} km`
       : `최단 거리 ${formatNumber(bestKm)} km`;
     els.revealMeta.textContent = `${distText} · 획득 점수 ${formatNumber(score)}점`;
   }

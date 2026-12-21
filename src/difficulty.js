@@ -38,8 +38,8 @@ export const CONFIG_STORAGE_KEY = 'glowmap.config';
 export const LEGACY_MODE_KEY = 'glowmap.mode';
 
 export const COUNTRY_TINY_TOLERANCE_KM = 50;
-export const WORLD_HARD_PERFECT_KM = PERFECT_DISTANCE_KM; // 100 km
-export const US_HARD_PERFECT_KM = 100;
+export const WORLD_HARD_PERFECT_KM = PERFECT_DISTANCE_KM; // 300 km
+export const US_HARD_PERFECT_KM = 300;
 export const US_HARD_GLOW_RADIUS_KM = 150;
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -308,12 +308,12 @@ export function ruleSummaryForConfig(config) {
   const diff = getActiveDifficulty(config);
   if (config.map === MAP_TYPES.US) {
     return diff === DIFFICULTIES.HARD
-      ? '기회 5회 · 100km 이내 즉시 정답'
+      ? '기회 5회 · 300km 이내 즉시 만점'
       : '기회 5회 · 주를 맞히면 정답';
   }
   if (diff === DIFFICULTIES.EASY) return '기회 5회 · 대륙만 맞히면 정답';
   if (diff === DIFFICULTIES.NORMAL) return '기회 5회 · 나라를 맞히면 정답';
-  return '기회 5회 · 100km 이내 즉시 정답';
+  return '기회 5회 · 300km 이내 즉시 만점';
 }
 
 export function emptyGuessHintForConfig(config) {
