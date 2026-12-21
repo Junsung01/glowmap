@@ -27,17 +27,30 @@
           <span id="combo-text-mobile" class="combo-text-mobile">🌍🛰️ 어려움</span>
           <span class="combo-caret" aria-hidden="true">▾</span>
         </button>
-        <button
-          id="help-btn"
-          type="button"
-          class="help-btn"
-          title="게임 방법"
-          aria-label="게임 방법"
-          aria-haspopup="dialog"
-          aria-controls="intro-modal"
-        >
-          ?
-        </button>
+        <div class="header-icon-btns">
+          <button
+            id="leaderboard-btn"
+            type="button"
+            class="help-btn leaderboard-btn"
+            title="랭킹 보기"
+            aria-label="랭킹 보기"
+            aria-haspopup="dialog"
+            aria-controls="leaderboard-modal"
+          >
+            🏆
+          </button>
+          <button
+            id="help-btn"
+            type="button"
+            class="help-btn"
+            title="게임 방법"
+            aria-label="게임 방법"
+            aria-haspopup="dialog"
+            aria-controls="intro-modal"
+          >
+            ?
+          </button>
+        </div>
       </div>
 
       <div class="hud" aria-label="게임 현황">
@@ -224,7 +237,7 @@
                 aria-pressed="false"
               >
                 <span class="mode-choice-title">쉬움</span>
-                <span class="mode-choice-desc" data-diff-desc="easy">대륙만 맞히면 정답</span>
+                <span class="mode-choice-desc" data-diff-desc="easy">대륙 맞히기 · 정확한 위치에 가까울수록 고득점</span>
               </button>
               <button
                 type="button"
@@ -233,7 +246,7 @@
                 aria-pressed="false"
               >
                 <span class="mode-choice-title">보통</span>
-                <span class="mode-choice-desc" data-diff-desc="normal">나라를 맞히면 정답</span>
+                <span class="mode-choice-desc" data-diff-desc="normal">나라 맞히기 · 정확한 위치에 가까울수록 고득점</span>
               </button>
               <button
                 type="button"
@@ -245,6 +258,23 @@
                 <span class="mode-choice-desc" data-diff-desc="hard">300km 이내면 만점</span>
               </button>
             </div>
+          </div>
+
+          <div id="intro-profile-row" class="saved-profile-row" hidden>
+            <div class="saved-profile-info">
+              <span id="intro-profile-avatar-slot" class="saved-profile-avatar-slot"></span>
+              <div class="saved-profile-text">
+                <span class="saved-profile-caption">내 프로필</span>
+                <strong id="intro-profile-nickname" class="saved-profile-name"></strong>
+              </div>
+            </div>
+            <button
+              id="intro-profile-edit-btn"
+              type="button"
+              class="profile-edit-link"
+            >
+              변경
+            </button>
           </div>
 
           <button
@@ -297,13 +327,18 @@
               <li>
                 <span class="intro-step-num" aria-hidden="true">4</span>
                 <div class="intro-step-text">
-                  <strong>🌍 세계 지도</strong> — 쉬움: 정답 대륙 클릭 시 즉시 5,000점(힌트 없음) · 보통: 정답 나라 클릭(또는 50km 이내) 시 5,000점 · 어려움: 300km 이내를 찍으면 바로 만점(5,000점), 그 밖은 가까울수록 높은 점수(300km 글로우). 보통·어려움은 2번 오답 후 대륙 힌트 공개.
+                  <strong>쉬움·보통 점수 규칙</strong> — 정답 대륙·나라·주를 맞혀도 끝이 아니에요. 사진 속 실제 위치에 가까이 찍을수록 <strong>정확도 보너스(최대 1,000점)</strong>가 더 붙어요. 빨리 맞힐수록 기본 점수도 높습니다(상한 5,000점, 오답 시 최대 500점).
+                  <div class="rules-score-table">
+                    <div>· 세계 쉬움(대륙): 1~5번째 기본 4,000 / 2,000 / 500 / 0 / 0 + 정확도 보너스(1,500km 기준) · 힌트 없음</div>
+                    <div>· 세계 보통(나라, 50km 보정): 1~5번째 기본 4,000 / 3,000 / 2,000 / 1,000 / 500 + 정확도 보너스(500km 기준) · 2오답 후 대륙 힌트</div>
+                    <div>· 미국 보통(주): 1~5번째 기본 4,000 / 3,000 / 2,000 / 1,000 / 500 + 정확도 보너스(200km 기준) · 2오답 후 권역 힌트</div>
+                  </div>
                 </div>
               </li>
               <li>
                 <span class="intro-step-num" aria-hidden="true">5</span>
                 <div class="intro-step-text">
-                  <strong>🇺🇸 미국 지도 (위성·랜드마크)</strong> — 보통: 정답 주 클릭 시 즉시 5,000점(주 전체 채움) · 어려움: 300km 이내를 찍으면 바로 만점(5,000점), 그 밖은 가까울수록 높은 점수(150km 글로우). 4개 권역(북동부·중서부·남부·서부) 경계가 표시되며, 2번 오답 후 해당 권역이 지도에 강조되고 힌트가 공개됩니다.
+                  <strong>어려움 모드 (세계·미국)</strong> — 300km 이내를 찍으면 바로 만점(5,000점), 그 밖은 가까울수록 높은 점수입니다(세계 300km 글로우 · 미국 150km 글로우). 미국 지도에는 4개 권역(북동부·중서부·남부·서부) 경계가 표시되며, 2번 오답 후 힌트가 공개됩니다.
                 </div>
               </li>
             </ol>
@@ -326,7 +361,7 @@
       aria-labelledby="result-heading"
       hidden
     >
-      <div class="modal-card">
+      <div class="modal-card result-modal-card">
         <div class="modal-header">
           <p id="result-mode-badge" class="modal-eyebrow">5문제 완료</p>
           <h2 id="result-heading">최종 점수</h2>
@@ -336,18 +371,112 @@
           </div>
         </div>
 
-        <div class="result-table-wrap">
-          <table class="result-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>장소</th>
-                <th>최단 거리</th>
-                <th>점수</th>
-              </tr>
-            </thead>
-            <tbody id="result-rows"></tbody>
-          </table>
+        <div class="result-body">
+          <div class="result-table-wrap">
+            <table class="result-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>장소</th>
+                  <th>최단 거리</th>
+                  <th>점수</th>
+                </tr>
+              </thead>
+              <tbody id="result-rows"></tbody>
+            </table>
+          </div>
+
+          <section class="result-rank-section" aria-label="랭킹 등록 및 순위">
+            <div class="result-rank-header">
+              <h3>🏆 랭킹 등록</h3>
+              <div class="result-rank-header-right">
+                <button
+                  id="result-avatar-remove"
+                  type="button"
+                  class="rank-avatar-remove"
+                  hidden
+                >
+                  사진 삭제
+                </button>
+                <span class="result-rank-note">닉네임 1~12자</span>
+              </div>
+            </div>
+            <form id="result-rank-form" class="rank-submit-form" novalidate>
+              <input
+                id="result-avatar-input"
+                type="file"
+                accept="image/*"
+                hidden
+              />
+              <button
+                id="result-avatar-btn"
+                type="button"
+                class="rank-avatar-picker"
+                title="프로필 사진 선택"
+                aria-label="프로필 사진 선택"
+              >
+                <span id="result-avatar-placeholder" class="avatar-placeholder">👤</span>
+                <img
+                  id="result-avatar-preview"
+                  class="rank-avatar-img"
+                  alt="프로필 사진 미리보기"
+                  referrerpolicy="no-referrer"
+                  hidden
+                />
+                <span class="rank-avatar-badge" aria-hidden="true">📷</span>
+              </button>
+              <input
+                id="result-nickname-input"
+                type="text"
+                class="rank-nickname-input"
+                maxlength="12"
+                autocomplete="nickname"
+                placeholder="닉네임을 입력하세요"
+                aria-label="닉네임"
+              />
+              <button
+                id="result-submit-btn"
+                type="submit"
+                class="btn-primary rank-submit-btn"
+              >
+                등록
+              </button>
+            </form>
+            <div class="rank-feedback-row">
+              <p
+                id="result-submit-feedback"
+                class="rank-feedback"
+                role="status"
+                aria-live="polite"
+                hidden
+              ></p>
+              <button
+                id="result-submit-no-photo-btn"
+                type="button"
+                class="rank-fallback-btn"
+                hidden
+              >
+                사진 없이 등록
+              </button>
+            </div>
+
+            <div class="rank-board-block">
+              <h4 id="result-lb-title" class="rank-board-title">랭킹 TOP 10</h4>
+              <div id="result-lb-status" class="rank-status" hidden></div>
+              <table id="result-lb-table" class="rank-table" hidden>
+                <thead>
+                  <tr>
+                    <th class="col-rank">순위</th>
+                    <th class="col-nick">닉네임</th>
+                    <th class="col-lb-score">점수</th>
+                    <th class="col-date">날짜</th>
+                  </tr>
+                </thead>
+                <tbody id="result-lb-rows"></tbody>
+              </table>
+              <div id="result-my-rank" class="my-rank-banner" hidden></div>
+            </div>
+          </section>
         </div>
 
         <div class="modal-actions modal-actions-row">
@@ -356,6 +485,278 @@
           </button>
           <button id="switch-mode-btn" type="button" class="btn-secondary btn-large">
             다른 모드로 하기
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="leaderboard-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="leaderboard-modal-title"
+      hidden
+    >
+      <div class="modal-card leaderboard-modal-card">
+        <div class="modal-header leaderboard-modal-header">
+          <button
+            id="leaderboard-close-x"
+            type="button"
+            class="modal-close-x"
+            aria-label="랭킹 창 닫기"
+          >
+            ✕
+          </button>
+          <p class="modal-eyebrow">온라인 랭킹</p>
+          <h2 id="leaderboard-modal-title">🏆 랭킹 TOP 10</h2>
+        </div>
+
+        <div class="leaderboard-modal-body">
+          <div id="lb-profile-bar" class="saved-profile-row lb-profile-bar">
+            <div class="saved-profile-info">
+              <span id="lb-profile-avatar-slot" class="saved-profile-avatar-slot"></span>
+              <div class="saved-profile-text">
+                <span class="saved-profile-caption">내 프로필</span>
+                <strong id="lb-profile-nickname" class="saved-profile-name">미설정</strong>
+              </div>
+            </div>
+            <button
+              id="lb-profile-edit-btn"
+              type="button"
+              class="profile-edit-link"
+            >
+              내 프로필 변경
+            </button>
+          </div>
+
+          <div class="lb-pickers">
+            <div class="lb-picker-row" role="group" aria-label="랭킹 지도 선택">
+              <button
+                type="button"
+                class="lb-pill"
+                data-lb-map="world"
+                aria-pressed="true"
+              >
+                🌍 세계
+              </button>
+              <button
+                type="button"
+                class="lb-pill"
+                data-lb-map="us"
+                aria-pressed="false"
+              >
+                🇺🇸 미국
+              </button>
+            </div>
+            <div class="lb-picker-row" role="group" aria-label="랭킹 사진 종류 선택">
+              <button
+                type="button"
+                class="lb-pill"
+                data-lb-photo="satellite"
+                aria-pressed="true"
+              >
+                🛰️ 위성
+              </button>
+              <button
+                type="button"
+                class="lb-pill"
+                data-lb-photo="landmark"
+                aria-pressed="false"
+              >
+                🏛️ 랜드마크
+              </button>
+            </div>
+            <div class="lb-picker-row" role="group" aria-label="랭킹 난이도 선택">
+              <button
+                type="button"
+                class="lb-pill"
+                data-lb-diff="easy"
+                aria-pressed="false"
+              >
+                쉬움
+              </button>
+              <button
+                type="button"
+                class="lb-pill"
+                data-lb-diff="normal"
+                aria-pressed="false"
+              >
+                보통
+              </button>
+              <button
+                type="button"
+                class="lb-pill"
+                data-lb-diff="hard"
+                aria-pressed="true"
+              >
+                어려움
+              </button>
+            </div>
+          </div>
+
+          <h3 id="lb-modal-board-title" class="rank-board-title">
+            🌍 세계 · 🛰️ 위성 · 어려움 랭킹 TOP 10
+          </h3>
+          <div id="lb-modal-status" class="rank-status">불러오는 중…</div>
+          <table id="lb-modal-table" class="rank-table" hidden>
+            <thead>
+              <tr>
+                <th class="col-rank">순위</th>
+                <th class="col-nick">닉네임</th>
+                <th class="col-lb-score">점수</th>
+                <th class="col-date">날짜</th>
+              </tr>
+            </thead>
+            <tbody id="lb-modal-rows"></tbody>
+          </table>
+        </div>
+
+        <div class="modal-actions">
+          <button id="leaderboard-close-btn" type="button" class="btn-secondary btn-large">
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="profile-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="profile-heading"
+      hidden
+    >
+      <div class="modal-card profile-modal-card">
+        <div class="modal-header profile-modal-header">
+          <p class="modal-eyebrow">Glowmap</p>
+          <h2 id="profile-heading">프로필 설정</h2>
+          <p class="profile-subtitle">랭킹 기록을 위해 닉네임과 프로필 사진을 정해 주세요.</p>
+        </div>
+
+        <form id="profile-form" class="profile-form" novalidate>
+          <div class="profile-body">
+            <div class="profile-avatar-section">
+              <input
+                id="profile-avatar-input"
+                type="file"
+                accept="image/*"
+                hidden
+              />
+              <button
+                id="profile-avatar-btn"
+                type="button"
+                class="profile-avatar-picker"
+                title="프로필 사진 선택"
+                aria-label="프로필 사진 선택"
+              >
+                <span id="profile-avatar-placeholder" class="avatar-placeholder">👤</span>
+                <img
+                  id="profile-avatar-preview"
+                  class="rank-avatar-img"
+                  alt="프로필 사진 미리보기"
+                  referrerpolicy="no-referrer"
+                  hidden
+                />
+                <span class="profile-avatar-badge" aria-hidden="true">📷</span>
+              </button>
+              <div class="profile-avatar-actions">
+                <button
+                  id="profile-avatar-select-btn"
+                  type="button"
+                  class="profile-avatar-select-link"
+                >
+                  사진 선택 (선택사항)
+                </button>
+                <button
+                  id="profile-avatar-remove-btn"
+                  type="button"
+                  class="rank-avatar-remove"
+                  hidden
+                >
+                  사진 삭제
+                </button>
+              </div>
+            </div>
+
+            <div class="profile-nick-section">
+              <label for="profile-nickname-input" class="profile-field-label">닉네임</label>
+              <input
+                id="profile-nickname-input"
+                type="text"
+                class="rank-nickname-input profile-nickname-input"
+                maxlength="12"
+                autocomplete="nickname"
+                placeholder="닉네임을 입력하세요"
+              />
+              <p class="profile-field-hint">1~12자 · 랭킹에 표시돼요</p>
+              <div class="rank-feedback-row">
+                <p
+                  id="profile-feedback"
+                  class="rank-feedback"
+                  role="status"
+                  aria-live="polite"
+                  hidden
+                ></p>
+                <button
+                  id="profile-save-no-photo-btn"
+                  type="button"
+                  class="rank-fallback-btn"
+                  hidden
+                >
+                  사진 없이 시작
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-actions modal-actions-row">
+            <button
+              id="profile-save-btn"
+              type="submit"
+              class="btn-primary btn-large"
+              disabled
+            >
+              저장하고 시작
+            </button>
+            <button
+              id="profile-secondary-btn"
+              type="button"
+              class="btn-secondary btn-large"
+            >
+              나중에 하기
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div
+      id="score-tip-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="score-tip-heading"
+      hidden
+    >
+      <div class="modal-card score-tip-modal-card">
+        <div class="modal-header score-tip-header">
+          <h2 id="score-tip-heading">💡 점수 팁</h2>
+        </div>
+
+        <div class="score-tip-body">
+          <p id="score-tip-text" class="score-tip-text"></p>
+          <div id="score-tip-example" class="score-tip-example"></div>
+          <label class="score-tip-check">
+            <input id="score-tip-dont-show" type="checkbox" />
+            <span>다시 보지 않기</span>
+          </label>
+        </div>
+
+        <div class="modal-actions">
+          <button id="score-tip-start-btn" type="button" class="btn-primary btn-large score-tip-start-btn">
+            알겠어요, 시작!
           </button>
         </div>
       </div>

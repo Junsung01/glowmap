@@ -42,6 +42,94 @@ export const WORLD_HARD_PERFECT_KM = PERFECT_DISTANCE_KM; // 300 km
 export const US_HARD_PERFECT_KM = 300;
 export const US_HARD_GLOW_RADIUS_KM = 150;
 
+export const WRONG_CLICK_SCORE_CAP = 500;
+export const ACCURACY_BONUS_MAX = 1000;
+
+export const ATTEMPT_SCORING = Object.freeze({
+  'world-easy': Object.freeze({
+    base: Object.freeze([4000, 2000, 500, 0, 0]),
+    scaleKm: 1500,
+  }),
+  'world-normal': Object.freeze({
+    base: Object.freeze([4000, 3000, 2000, 1000, 500]),
+    scaleKm: 500,
+  }),
+  'us-normal': Object.freeze({
+    base: Object.freeze([4000, 3000, 2000, 1000, 500]),
+    scaleKm: 200,
+  }),
+});
+
+/**
+ * 쉬움·보통(시도 횟수 기본점 + 정확도 보너스) 및 어려움(기존 거리 공식) 점수와 내역을 계산합니다.
+ * @param {{ map: string, difficulty: string, tryIndex: number, correct: boolean, km: number }} params
+ * @returns {{ score: number, baseScore: number, accuracyBonus: number, isAttemptMode: boolean }}
+ */
+export function scoreForAttemptBreakdown({
+  map,
+  difficulty,
+  tryIndex,
+  correct,
+  km,
+}) {
+  const isUs = map === MAP_TYPES.US;
+  if (difficulty === DIFFICULTIES.HARD) {
+    const score = correct
+      ? MAX_SCORE_PER_QUESTION
+      : isUs
+        ? scoreForUsDistance(km, false)
+        : scoreForDistance(km);
+    return {
+      score,
+      baseScore: score,
+      accuracyBonus: 0,
+      isAttemptMode: false,
+    };
+  }
+
+  const groupKey = `${isUs ? MAP_TYPES.US : MAP_TYPES.WORLD}-${difficulty}`;
+  const table = ATTEMPT_SCORING[groupKey] || ATTEMPT_SCORING['world-normal'];
+
+  if (!correct) {
+    const raw = isUs ? scoreForUsDistance(km, false) : scoreForDistance(km);
+    const capped = Math.min(WRONG_CLICK_SCORE_CAP, raw);
+    return {
+      score: capped,
+      baseScore: capped,
+      accuracyBonus: 0,
+      isAttemptMode: true,
+    };
+  }
+
+  const idx = Math.max(
+    0,
+    Math.min(table.base.length - 1, Math.floor(Number(tryIndex) || 0))
+  );
+  const safeKm = Math.max(0, Number.isFinite(km) ? km : 0);
+  const baseScore = table.base[idx];
+  const rawBonus = Math.round(
+    ACCURACY_BONUS_MAX * Math.exp(-safeKm / table.scaleKm)
+  );
+  const total = Math.min(MAX_SCORE_PER_QUESTION, baseScore + rawBonus);
+  const accuracyBonus = Math.max(0, total - baseScore);
+
+  return {
+    score: total,
+    baseScore,
+    accuracyBonus,
+    isAttemptMode: true,
+  };
+}
+
+/**
+ * 쉬움·보통·어려움 단일 시도 점수를 정수로 반환합니다.
+ * @param {{ map: string, difficulty: string, tryIndex: number, correct: boolean, km: number }} params
+ * @returns {number}
+ */
+export function scoreForAttempt(params) {
+  return scoreForAttemptBreakdown(params).score;
+}
+
 export const DEFAULT_CONFIG = Object.freeze({
   map: MAP_TYPES.WORLD,
   worldPhoto: PHOTO_TYPES.SATELLITE,
@@ -309,10 +397,10 @@ export function ruleSummaryForConfig(config) {
   if (config.map === MAP_TYPES.US) {
     return diff === DIFFICULTIES.HARD
       ? '기회 5회 · 300km 이내 즉시 만점'
-      : '기회 5회 · 주를 맞히면 정답';
+      : '기회 5회 · 주 맞히기 · 가까울수록 보너스';
   }
-  if (diff === DIFFICULTIES.EASY) return '기회 5회 · 대륙만 맞히면 정답';
-  if (diff === DIFFICULTIES.NORMAL) return '기회 5회 · 나라를 맞히면 정답';
+  if (diff === DIFFICULTIES.EASY) return '기회 5회 · 대륙 맞히기 · 가까울수록 보너스';
+  if (diff === DIFFICULTIES.NORMAL) return '기회 5회 · 나라 맞히기 · 가까울수록 보너스';
   return '기회 5회 · 300km 이내 즉시 만점';
 }
 
@@ -464,11 +552,17 @@ export class ModeGameState {
       answerCountryId
     );
 
-    const score = hitPerfect
-      ? MAX_SCORE_PER_QUESTION
-      : isUs
-        ? scoreForUsDistance(km, false)
-        : scoreForDistance(km);
+    const tryIndex = this.guesses.length;
+    const tryNumber = tryIndex + 1;
+
+    const breakdown = scoreForAttemptBreakdown({
+      map: this.config.map,
+      difficulty: diff,
+      tryIndex,
+      correct: hitPerfect,
+      km,
+    });
+    const score = breakdown.score;
 
     const color = isUs
       ? colorForUsDistance(km, hitPerfect)
@@ -476,14 +570,15 @@ export class ModeGameState {
         ? colorForDistance(0)
         : colorForDistance(km);
 
-    const tryNumber = this.guesses.length + 1;
-
     const guess = {
       tryNumber,
       lat: click.lat,
       lng: click.lng,
       km,
       score,
+      baseScore: breakdown.baseScore,
+      accuracyBonus: breakdown.accuracyBonus,
+      isAttemptMode: breakdown.isAttemptMode,
       color,
       hitPerfect,
       isCorrect: hitPerfect,
@@ -517,6 +612,11 @@ export class ModeGameState {
         answerStateKo: isUs ? this.currentLocation.stateKo : null,
         guesses: this.guesses.slice(),
         bestGuess: best,
+        correctGuess: hitPerfect ? guess : null,
+        correctTryNumber: hitPerfect ? tryNumber : null,
+        baseScore: hitPerfect ? breakdown.baseScore : 0,
+        accuracyBonus: hitPerfect ? breakdown.accuracyBonus : 0,
+        isAttemptMode: breakdown.isAttemptMode,
         bestKm: best ? best.km : Infinity,
         score: best ? best.score : 0,
         hitPerfect,

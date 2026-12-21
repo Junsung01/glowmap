@@ -47,6 +47,8 @@ import {
   LEGACY_MODE_KEY,
   COUNTRY_TINY_TOLERANCE_KM,
   US_HARD_GLOW_RADIUS_KM,
+  WRONG_CLICK_SCORE_CAP,
+  scoreForAttempt,
   getActivePhoto,
   formatHeaderComboDesktop,
   formatHeaderComboMobile,
@@ -75,6 +77,33 @@ import {
   markIntroSeen,
   shouldShowIntroOnLoad,
 } from '../src/intro.js';
+import {
+  SUPABASE_URL,
+  SUPABASE_KEY,
+  NICKNAME_STORAGE_KEY,
+  AVATAR_STORAGE_KEY,
+  AVATAR_SIZE,
+  AVATAR_MAX_OUTPUT_BYTES,
+  VALID_LEADERBOARD_MODES,
+  LEADERBOARD_ERRORS,
+  modeKeyForConfig,
+  validateNickname,
+  isValidAvatarName,
+  avatarPublicUrl,
+  processAvatarFile,
+  uploadAvatar,
+  submitScore,
+  submitScoreWithAvatar,
+  prepareProfileForSave,
+  fetchTop,
+  fetchRank,
+  formatRankDate,
+  loadSavedNickname,
+  saveNickname,
+  loadSavedAvatar,
+  saveAvatar,
+  clearSavedAvatar,
+} from '../src/leaderboard.js';
 
 const testQueue = [];
 const results = [];
@@ -760,7 +789,86 @@ test('difficulty: per-difficulty correctness rules including 50km tiny-country r
   const r2 = st.submitGuess({ lat: 37, lng: 127, countryId: '410', countryName: 'South Korea' });
   assert(!r2.hintJustUnlocked && st.activeHint === null, 'World easy must NEVER unlock continent hint');
   const r3 = st.submitGuess({ lat: 48.8, lng: 2.3, countryId: '250', countryName: 'France' });
-  assert(r3.questionOver && r3.guess.score === 5000, 'World easy ends immediately with 5000 on correct continent');
+  assert(
+    r3.questionOver && r3.guess.hitPerfect && r3.guess.baseScore === 500 && r3.guess.score >= 500 && r3.guess.score <= 1500,
+    `World easy try 3 should end immediately with attempt+accuracy score, got ${JSON.stringify(r3.guess)}`
+  );
+});
+
+test('difficulty: scoreForAttempt matches attempt base + accuracy bonus formula, wrong-click cap <= 500, and leaves Hard unchanged', () => {
+  assert(WRONG_CLICK_SCORE_CAP === 500, 'Wrong click cap should be 500');
+
+  // World 보통 (normal)
+  assert(
+    scoreForAttempt({ map: MAP_TYPES.WORLD, difficulty: DIFFICULTIES.NORMAL, tryIndex: 0, correct: true, km: 0 }) === 5000,
+    'World normal try 1 at 0 km must be 5000'
+  );
+  assert(
+    scoreForAttempt({ map: MAP_TYPES.WORLD, difficulty: DIFFICULTIES.NORMAL, tryIndex: 0, correct: true, km: 200 }) === 4670,
+    `World normal try 1 at 200 km must be 4670, got ${scoreForAttempt({ map: MAP_TYPES.WORLD, difficulty: DIFFICULTIES.NORMAL, tryIndex: 0, correct: true, km: 200 })}`
+  );
+
+  // World 쉬움 (easy)
+  assert(
+    scoreForAttempt({ map: MAP_TYPES.WORLD, difficulty: DIFFICULTIES.EASY, tryIndex: 1, correct: true, km: 1500 }) === 2368,
+    `World easy try 2 at 1500 km must be 2368, got ${scoreForAttempt({ map: MAP_TYPES.WORLD, difficulty: DIFFICULTIES.EASY, tryIndex: 1, correct: true, km: 1500 })}`
+  );
+
+  // US 보통 (normal)
+  assert(
+    scoreForAttempt({ map: MAP_TYPES.US, difficulty: DIFFICULTIES.NORMAL, tryIndex: 2, correct: true, km: 100 }) === 2607,
+    `US normal try 3 at 100 km must be 2607, got ${scoreForAttempt({ map: MAP_TYPES.US, difficulty: DIFFICULTIES.NORMAL, tryIndex: 2, correct: true, km: 100 })}`
+  );
+
+  // Wrong-click cap <= 500 on easy/normal even when very close
+  for (const [m, d, km] of [
+    [MAP_TYPES.WORLD, DIFFICULTIES.EASY, 50],
+    [MAP_TYPES.WORLD, DIFFICULTIES.NORMAL, 80],
+    [MAP_TYPES.US, DIFFICULTIES.NORMAL, 20],
+    [MAP_TYPES.WORLD, DIFFICULTIES.NORMAL, 3000],
+  ]) {
+    const s = scoreForAttempt({ map: m, difficulty: d, tryIndex: 0, correct: false, km });
+    assert(s <= 500 && s >= 0, `Wrong click (${m}/${d} at ${km}km) must be <= 500, got ${s}`);
+  }
+
+  // Hard modes unchanged (300km instant 5000, distance score otherwise)
+  assert(
+    scoreForAttempt({ map: MAP_TYPES.WORLD, difficulty: DIFFICULTIES.HARD, tryIndex: 4, correct: true, km: 250 }) === 5000,
+    'World hard correct (<300km) must be 5000 even on try 5'
+  );
+  assert(
+    scoreForAttempt({ map: MAP_TYPES.WORLD, difficulty: DIFFICULTIES.HARD, tryIndex: 0, correct: false, km: 2000 }) === scoreForDistance(2000),
+    'World hard miss must use unchanged world distance score'
+  );
+  assert(
+    scoreForAttempt({ map: MAP_TYPES.US, difficulty: DIFFICULTIES.HARD, tryIndex: 3, correct: true, km: 250 }) === 5000,
+    'US hard correct (<300km) must be 5000'
+  );
+  assert(
+    scoreForAttempt({ map: MAP_TYPES.US, difficulty: DIFFICULTIES.HARD, tryIndex: 0, correct: false, km: 500 }) === scoreForUsDistance(500, false),
+    'US hard miss must use unchanged US distance score'
+  );
+
+  // ModeGameState picks best try and ends on correct
+  const wnCfg = { map: MAP_TYPES.WORLD, worldPhoto: PHOTO_TYPES.SATELLITE, worldDifficulty: DIFFICULTIES.NORMAL, usDifficulty: DIFFICULTIES.NORMAL };
+  const gs = new ModeGameState(wnCfg);
+  const france = LOCATIONS.find((l) => l.country === '프랑스');
+  gs.startNewGame([france, ...LOCATIONS.slice(0, 4)], wnCfg);
+  gs.setSceneReady({ lat: france.lat, lng: france.lng });
+
+  const w1 = gs.submitGuess({ lat: 52.52, lng: 13.4, countryId: '276', countryName: 'Germany' });
+  assert(!w1.questionOver && w1.guess.score <= 500, `Wrong country must be capped <= 500, got ${w1.guess.score}`);
+
+  const w2 = gs.submitGuess({ lat: france.lat, lng: france.lng, countryId: '250', countryName: 'France' });
+  assert(
+    w2.questionOver &&
+      w2.guess.score === 4000 &&
+      w2.guess.baseScore === 3000 &&
+      w2.guess.accuracyBonus === 1000 &&
+      w2.questionSummary.correctTryNumber === 2 &&
+      w2.questionSummary.score === 4000,
+    `World normal try 2 exact click should be 3000+1000=4000, got ${JSON.stringify(w2.guess)}`
+  );
 });
 
 test('difficulty: config persistence keeps world/US photo & difficulty separate and migrates legacy formats', () => {
@@ -982,9 +1090,415 @@ test('difficulty: ModeGameState exposes raw hintRegion on US mode after 2 wrong 
     stateName: sample[0].state,
     stateKo: sample[0].stateKo,
   });
-  assert(r3.questionOver && r3.guess.score === 5000, 'Correct US state must end with 5000');
+  assert(
+    r3.questionOver && r3.guess.score === 3000 && r3.guess.baseScore === 2000 && r3.guess.accuracyBonus === 1000,
+    `Correct US state on try 3 at 0km must be 2000+1000=3000, got ${JSON.stringify(r3.guess)}`
+  );
   st.advance();
   assert(st.activeHint === null && st.guesses.length === 0, 'Advance must clear US hint');
+});
+
+// --- Leaderboard tests (strictly using fake fetch; never hitting live POST) ---
+test('leaderboard: modeKeyForConfig maps all 10 combinations correctly', () => {
+  const cases = [
+    [{ map: 'world', worldPhoto: 'satellite', worldDifficulty: 'easy' }, 'world-satellite-easy'],
+    [{ map: 'world', worldPhoto: 'satellite', worldDifficulty: 'normal' }, 'world-satellite-normal'],
+    [{ map: 'world', worldPhoto: 'satellite', worldDifficulty: 'hard' }, 'world-satellite-hard'],
+    [{ map: 'world', worldPhoto: 'landmark', worldDifficulty: 'easy' }, 'world-landmark-easy'],
+    [{ map: 'world', worldPhoto: 'landmark', worldDifficulty: 'normal' }, 'world-landmark-normal'],
+    [{ map: 'world', worldPhoto: 'landmark', worldDifficulty: 'hard' }, 'world-landmark-hard'],
+    [{ map: 'us', usPhoto: 'satellite', usDifficulty: 'normal' }, 'us-satellite-normal'],
+    [{ map: 'us', usPhoto: 'satellite', usDifficulty: 'hard' }, 'us-satellite-hard'],
+    [{ map: 'us', usPhoto: 'landmark', usDifficulty: 'normal' }, 'us-landmark-normal'],
+    [{ map: 'us', usPhoto: 'landmark', usDifficulty: 'hard' }, 'us-landmark-hard'],
+  ];
+  const seen = new Set();
+  for (const [cfg, expected] of cases) {
+    const got = modeKeyForConfig(cfg);
+    assert(got === expected, `Expected ${expected}, got ${got}`);
+    seen.add(got);
+  }
+  assert(
+    seen.size === 10 && VALID_LEADERBOARD_MODES.length === 10,
+    `Expected all 10 unique modes, got ${seen.size}`
+  );
+});
+
+test('leaderboard: validateNickname enforces trim, 1-12 length, control chars, and blocklist with spacing tricks', () => {
+  const ok1 = validateNickname('  서울탐험가  ');
+  assert(ok1.ok && ok1.value === '서울탐험가', `Trimmed Korean nickname failed: ${JSON.stringify(ok1)}`);
+  assert(validateNickname('123456789012').ok, '12-char nickname should pass');
+  assert(!validateNickname('1234567890123').ok, '13-char nickname should fail');
+  assert(!validateNickname('   ').ok, 'Whitespace-only nickname should fail');
+  assert(!validateNickname('안녕\n하세요').ok, 'Control char nickname should fail');
+  assert(!validateNickname('시 발').ok, 'Spaced Korean profanity must be blocked');
+  assert(!validateNickname('씨.발!').ok, 'Symbol-padded Korean profanity must be blocked');
+  assert(!validateNickname('F u C k').ok, 'Spaced/mixed-case English profanity must be blocked');
+  assert(!validateNickname('s.h.1.t').ok, 'Leet/symbol English profanity must be blocked');
+
+  // Nickname storage persistence
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+  assert(NICKNAME_STORAGE_KEY === 'glowmap.nickname', 'Unexpected nickname storage key');
+  saveNickname('  별빛여행  ', mockStorage);
+  assert(loadSavedNickname(mockStorage) === '별빛여행', 'Saved nickname should round-trip trimmed');
+  assert(formatRankDate('2026-12-21T05:00:00Z').startsWith('2026.12.'), 'formatRankDate formats YYYY.MM.DD');
+});
+
+test('leaderboard: submitScore sends exact Supabase POST and maps rate-limit & network errors to Korean', async () => {
+  const calls = [];
+  const okFetch = async (url, init) => {
+    calls.push({ url, init });
+    return new Response(null, { status: 201 });
+  };
+
+  const res = await submitScore(
+    { nickname: '  지도왕  ', mode: 'world-satellite-hard', score: 21450 },
+    { fetchImpl: okFetch }
+  );
+  assert(res.ok && res.nickname === '지도왕' && res.score === 21450, 'submitScore should succeed');
+  assert(calls.length === 1, 'Expected 1 fetch call');
+  assert(calls[0].url === `${SUPABASE_URL}/rest/v1/scores`, `Wrong URL: ${calls[0].url}`);
+  assert(calls[0].init.method === 'POST', 'Expected POST');
+  assert(calls[0].init.headers.apikey === SUPABASE_KEY, 'Missing apikey header');
+  assert(calls[0].init.headers.Authorization === `Bearer ${SUPABASE_KEY}`, 'Missing Authorization header');
+  assert(calls[0].init.headers.Prefer === 'return=minimal', 'Missing Prefer: return=minimal');
+  assert(
+    calls[0].init.body ===
+      JSON.stringify({
+        nickname: '지도왕',
+        mode: 'world-satellite-hard',
+        score: 21450,
+        avatar: null,
+      }),
+    `Unexpected POST body: ${calls[0].init.body}`
+  );
+
+  // 400 'too many submissions' -> Korean rate limit message
+  const rateLimitFetch = async () =>
+    new Response(JSON.stringify({ message: 'too many submissions' }), { status: 400 });
+  let rateErr = null;
+  try {
+    await submitScore(
+      { nickname: '지도왕', mode: 'world-satellite-hard', score: 20000 },
+      { fetchImpl: rateLimitFetch }
+    );
+  } catch (e) {
+    rateErr = e;
+  }
+  assert(
+    rateErr && rateErr.message === LEADERBOARD_ERRORS.RATE_LIMIT && rateErr.message === '잠시 후 다시 등록해 주세요',
+    `Expected Korean rate limit message, got: ${rateErr?.message}`
+  );
+
+  // Network failure -> Korean network message
+  const netFailFetch = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  let netErr = null;
+  try {
+    await submitScore(
+      { nickname: '지도왕', mode: 'world-satellite-hard', score: 20000 },
+      { fetchImpl: netFailFetch }
+    );
+  } catch (e) {
+    netErr = e;
+  }
+  assert(
+    netErr && netErr.message === LEADERBOARD_ERRORS.NETWORK && netErr.message === '랭킹 서버에 연결할 수 없어요',
+    `Expected Korean network message, got: ${netErr?.message}`
+  );
+
+  // Invalid nickname should never call fetch
+  let calledOnInvalid = false;
+  let invalidErr = null;
+  try {
+    await submitScore(
+      { nickname: '시 발', mode: 'world-satellite-hard', score: 20000 },
+      {
+        fetchImpl: async () => {
+          calledOnInvalid = true;
+          return new Response(null, { status: 201 });
+        },
+      }
+    );
+  } catch (e) {
+    invalidErr = e;
+  }
+  assert(!calledOnInvalid && invalidErr && invalidErr.code === 'invalid', 'Invalid nickname must fail before fetch');
+});
+
+test('leaderboard: fetchTop and fetchRank compute exact rank = count + 1 from Content-Range', async () => {
+  const seenUrls = [];
+  const fakeTopFetch = async (url, init) => {
+    seenUrls.push({ url, init });
+    return new Response(
+      JSON.stringify([
+        { mode: 'us-satellite-normal', nickname: '탐험가', score: 24500, created_at: '2026-12-21T01:00:00Z' },
+      ]),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+  const top = await fetchTop('us-satellite-normal', 10, { fetchImpl: fakeTopFetch });
+  assert(top.length === 1 && top[0].nickname === '탐험가', 'fetchTop returned wrong rows');
+  assert(
+    seenUrls[0].url ===
+      `${SUPABASE_URL}/rest/v1/leaderboard?mode=eq.us-satellite-normal&order=score.desc,created_at.asc&limit=10`,
+    `Unexpected fetchTop URL: ${seenUrls[0].url}`
+  );
+
+  // fetchRank math: count 0 -> rank 1, count 22 -> rank 23, Range 0-0/14 -> rank 15
+  const rankCalls = [];
+  const makeRankFetch = (rangeHeader) => async (url, init) => {
+    rankCalls.push({ url, init });
+    return new Response(null, { status: 200, headers: { 'Content-Range': rangeHeader } });
+  };
+  const r1 = await fetchRank('world-satellite-hard', 25000, { fetchImpl: makeRankFetch('*/0') });
+  const r23 = await fetchRank('world-satellite-hard', 18450, { fetchImpl: makeRankFetch('*/22') });
+  const r15 = await fetchRank('world-satellite-hard', 19000, { fetchImpl: makeRankFetch('0-0/14') });
+  assert(r1 === 1 && r23 === 23 && r15 === 15, `Expected ranks 1, 23, 15; got ${r1}, ${r23}, ${r15}`);
+  assert(
+    rankCalls[1].url === `${SUPABASE_URL}/rest/v1/leaderboard?mode=eq.world-satellite-hard&score=gt.18450` &&
+      rankCalls[1].init.method === 'HEAD' &&
+      rankCalls[1].init.headers.Prefer === 'count=exact',
+    `Unexpected fetchRank request: ${JSON.stringify(rankCalls[1])}`
+  );
+});
+
+test('leaderboard: isValidAvatarName & avatarPublicUrl accept UUID.(webp|jpg) and reject traversal/invalid formats', () => {
+  const validWebp = '123e4567-e89b-12d3-a456-426614174000.webp';
+  const validJpg = 'abcdef01-2345-6789-abcd-ef0123456789.jpg';
+  assert(isValidAvatarName(validWebp) === true, 'Valid .webp UUID should pass');
+  assert(isValidAvatarName(validJpg) === true, 'Valid .jpg UUID should pass');
+  assert(
+    avatarPublicUrl(validWebp) === `${SUPABASE_URL}/storage/v1/object/public/avatars/${validWebp}`,
+    `Unexpected public URL: ${avatarPublicUrl(validWebp)}`
+  );
+
+  const badInputs = [
+    null,
+    undefined,
+    '',
+    '../123e4567-e89b-12d3-a456-426614174000.webp',
+    'avatars/123e4567-e89b-12d3-a456-426614174000.webp',
+    '123e4567-e89b-12d3-a456-426614174000.png',
+    '123e4567-e89b-12d3-a456-426614174000.jpeg',
+    '123E4567-E89B-12D3-A456-426614174000.webp',
+    '123e4567-e89b-12d3-a456-426614174000.webp?x=1',
+    'https://evil.example/a.webp',
+    'not-a-uuid.webp',
+  ];
+  for (const bad of badInputs) {
+    assert(isValidAvatarName(bad) === false, `Expected invalid avatar name: ${String(bad)}`);
+    assert(avatarPublicUrl(bad) === null, `Expected null public URL for: ${String(bad)}`);
+  }
+
+  // Avatar localStorage helpers
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+  assert(AVATAR_STORAGE_KEY === 'glowmap.avatar', 'Unexpected avatar storage key');
+  saveAvatar(validWebp, mockStorage);
+  assert(loadSavedAvatar(mockStorage) === validWebp, 'Saved avatar should round-trip');
+  clearSavedAvatar(mockStorage);
+  assert(loadSavedAvatar(mockStorage) === null, 'Cleared avatar should return null');
+  mem.set(AVATAR_STORAGE_KEY, '../evil.webp');
+  assert(loadSavedAvatar(mockStorage) === null, 'Corrupted/traversal stored avatar must return null');
+});
+
+test('leaderboard: uploadAvatar request shape and submitScoreWithAvatar ordering + upload-failure path', async () => {
+  const fixedUuid = '123e4567-e89b-12d3-a456-426614174000';
+  const dummyBlob = new Blob([new Uint8Array([1, 2, 3, 4, 5])], { type: 'image/webp' });
+
+  // 1) uploadAvatar shape
+  const upCalls = [];
+  const upFilename = await uploadAvatar(dummyBlob, 'image/webp', {
+    uuidFn: () => fixedUuid,
+    fetchImpl: async (url, init) => {
+      upCalls.push({ url, init });
+      return new Response(JSON.stringify({ Key: `avatars/${fixedUuid}.webp` }), { status: 200 });
+    },
+  });
+  assert(upFilename === `${fixedUuid}.webp`, `Expected ${fixedUuid}.webp, got ${upFilename}`);
+  assert(
+    upCalls.length === 1 &&
+      upCalls[0].url === `${SUPABASE_URL}/storage/v1/object/avatars/${fixedUuid}.webp` &&
+      upCalls[0].init.method === 'POST' &&
+      upCalls[0].init.headers.apikey === SUPABASE_KEY &&
+      upCalls[0].init.headers.Authorization === `Bearer ${SUPABASE_KEY}` &&
+      upCalls[0].init.headers['Content-Type'] === 'image/webp' &&
+      upCalls[0].init.body === dummyBlob,
+    `Unexpected uploadAvatar request: ${JSON.stringify(upCalls[0])}`
+  );
+
+  // 2) submitScoreWithAvatar ordering: upload FIRST, then score POST WITH avatar filename
+  const order = [];
+  const res = await submitScoreWithAvatar(
+    {
+      nickname: '사진유저',
+      mode: 'us-satellite-normal',
+      score: 22300,
+      pendingAvatar: { blob: dummyBlob, type: 'image/webp' },
+    },
+    {
+      uuidFn: () => fixedUuid,
+      fetchImpl: async (url, init) => {
+        order.push({ url, method: init.method, body: typeof init.body === 'string' ? JSON.parse(init.body) : 'BLOB' });
+        return new Response(null, { status: 201 });
+      },
+    }
+  );
+  assert(res.ok && res.avatar === `${fixedUuid}.webp`, `Expected avatar in result: ${JSON.stringify(res)}`);
+  assert(order.length === 2, `Expected 2 calls (upload then score), got ${order.length}`);
+  assert(
+    order[0].url.includes('/storage/v1/object/avatars/') && order[0].body === 'BLOB',
+    `First request must be avatar upload: ${JSON.stringify(order[0])}`
+  );
+  assert(
+    order[1].url.endsWith('/rest/v1/scores') && order[1].body.avatar === `${fixedUuid}.webp`,
+    `Second request must insert score with uploaded avatar: ${JSON.stringify(order[1])}`
+  );
+
+  // 3) Upload failure aborts before inserting score and maps to Korean error
+  const failOrder = [];
+  let uploadErr = null;
+  try {
+    await submitScoreWithAvatar(
+      {
+        nickname: '사진유저',
+        mode: 'us-satellite-normal',
+        score: 22300,
+        pendingAvatar: { blob: dummyBlob, type: 'image/webp' },
+      },
+      {
+        uuidFn: () => fixedUuid,
+        fetchImpl: async (url) => {
+          failOrder.push(url);
+          return new Response(JSON.stringify({ error: 'upload failed' }), { status: 500 });
+        },
+      }
+    );
+  } catch (e) {
+    uploadErr = e;
+  }
+  assert(
+    failOrder.length === 1 &&
+      uploadErr &&
+      uploadErr.code === 'avatar_upload' &&
+      uploadErr.message === LEADERBOARD_ERRORS.AVATAR_UPLOAD &&
+      uploadErr.message === '사진을 올리지 못했어요',
+    `Upload failure path mismatch: calls=${failOrder.length}, err=${uploadErr?.message}`
+  );
+});
+
+test('leaderboard: processAvatarFile crops & resizes large generated canvas image to 128x128 under 45KB and rejects non-images/oversized', async () => {
+  // Reject non-image
+  let nonImgErr = null;
+  try {
+    await processAvatarFile(new File(['hello'], 'note.txt', { type: 'text/plain' }));
+  } catch (e) {
+    nonImgErr = e;
+  }
+  assert(nonImgErr && nonImgErr.code === 'invalid', 'Non-image must be rejected');
+
+  // Reject > 10MB before decoding
+  let bigErr = null;
+  try {
+    await processAvatarFile({ type: 'image/png', size: 11 * 1024 * 1024 });
+  } catch (e) {
+    bigErr = e;
+  }
+  assert(bigErr && bigErr.code === 'invalid', 'File > 10MB must be rejected');
+
+  // Generate a large 640x480 colorful canvas image (non-square)
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = 640;
+  srcCanvas.height = 480;
+  const ctx = srcCanvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 640, 480);
+  grad.addColorStop(0, '#ef4444');
+  grad.addColorStop(0.5, '#3b82f6');
+  grad.addColorStop(1, '#22c55e');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 640, 480);
+  for (let i = 0; i < 60; i += 1) {
+    ctx.fillStyle = `hsl(${(i * 23) % 360}, 70%, 50%)`;
+    ctx.beginPath();
+    ctx.arc((i * 53) % 640, (i * 37) % 480, 18, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const srcBlob = await new Promise((resolve) => srcCanvas.toBlob(resolve, 'image/png'));
+  const file = new File([srcBlob], 'big-photo.png', { type: 'image/png' });
+
+  const processed = await processAvatarFile(file);
+  assert(
+    processed.blob instanceof Blob &&
+      processed.blob.size > 0 &&
+      processed.blob.size <= AVATAR_MAX_OUTPUT_BYTES,
+    `Expected output under ${AVATAR_MAX_OUTPUT_BYTES}B, got ${processed.blob?.size}`
+  );
+  assert(
+    (processed.type === 'image/webp' && processed.ext === 'webp') ||
+      (processed.type === 'image/jpeg' && processed.ext === 'jpg'),
+    `Unexpected output type/ext: ${processed.type}/${processed.ext}`
+  );
+
+  // Decode output blob to verify exact 128x128 dimensions
+  const outBitmap = await createImageBitmap(processed.blob);
+  const outW = outBitmap.width;
+  const outH = outBitmap.height;
+  outBitmap.close();
+  assert(
+    outW === AVATAR_SIZE && outH === AVATAR_SIZE,
+    `Expected ${AVATAR_SIZE}x${AVATAR_SIZE}, got ${outW}x${outH}`
+  );
+});
+
+test('leaderboard: prepareProfileForSave validates nickname, uploads only when pendingAvatar provided, and reuses existing avatar', async () => {
+  const fixedUuid = 'abcdef01-2345-6789-abcd-ef0123456789';
+  const dummyBlob = new Blob([new Uint8Array([9, 8, 7, 6])], { type: 'image/webp' });
+
+  // 1) Reuses existingAvatar without making any upload call
+  let calls = 0;
+  const reused = await prepareProfileForSave(
+    { nickname: '  기존유저  ', existingAvatar: `${fixedUuid}.webp` },
+    {
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response(null, { status: 200 });
+      },
+    }
+  );
+  assert(
+    calls === 0 && reused.nickname === '기존유저' && reused.avatar === `${fixedUuid}.webp`,
+    `Expected reuse without fetch: calls=${calls}, reused=${JSON.stringify(reused)}`
+  );
+
+  // 2) Uploads pendingAvatar on save and returns uploaded filename
+  const upUrls = [];
+  const saved = await prepareProfileForSave(
+    { nickname: '신규유저', pendingAvatar: { blob: dummyBlob, type: 'image/webp' } },
+    {
+      uuidFn: () => fixedUuid,
+      fetchImpl: async (url) => {
+        upUrls.push(url);
+        return new Response(JSON.stringify({ Key: `avatars/${fixedUuid}.webp` }), { status: 200 });
+      },
+    }
+  );
+  assert(
+    upUrls.length === 1 &&
+      upUrls[0].endsWith(`/storage/v1/object/avatars/${fixedUuid}.webp`) &&
+      saved.nickname === '신규유저' &&
+      saved.avatar === `${fixedUuid}.webp`,
+    `Unexpected prepareProfileForSave upload: ${JSON.stringify({ upUrls, saved })}`
+  );
 });
 
 // --- run all tests & render output ---

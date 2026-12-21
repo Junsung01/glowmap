@@ -27,11 +27,31 @@ import {
   hasHintForConfig,
   ModeGameState,
 } from './difficulty.js';
+import {
+  modeKeyForConfig,
+  submitScore,
+  submitScoreWithAvatar,
+  prepareProfileForSave,
+  fetchTop,
+  fetchRank,
+  validateNickname,
+  loadSavedNickname,
+  saveNickname,
+  loadSavedAvatar,
+  saveAvatar,
+  clearSavedAvatar,
+  processAvatarFile,
+  avatarPublicUrl,
+  avatarPlaceholderForNickname,
+  formatRankDate,
+  LEADERBOARD_ERRORS,
+} from './leaderboard.js';
 
 const els = {
   modeComboBtn: document.getElementById('mode-combo-btn'),
   comboTextDesktop: document.getElementById('combo-text-desktop'),
   comboTextMobile: document.getElementById('combo-text-mobile'),
+  leaderboardBtn: document.getElementById('leaderboard-btn'),
   helpBtn: document.getElementById('help-btn'),
   introModal: document.getElementById('intro-modal'),
   introEyebrow: document.getElementById('intro-eyebrow'),
@@ -41,6 +61,10 @@ const els = {
   introRulesToggle: document.getElementById('intro-rules-toggle'),
   introRulesSection: document.getElementById('intro-rules-section'),
   introStartBtn: document.getElementById('intro-start-btn'),
+  introProfileRow: document.getElementById('intro-profile-row'),
+  introProfileAvatarSlot: document.getElementById('intro-profile-avatar-slot'),
+  introProfileNickname: document.getElementById('intro-profile-nickname'),
+  introProfileEditBtn: document.getElementById('intro-profile-edit-btn'),
   mapChoiceBtns: Array.from(document.querySelectorAll('[data-map-choice]')),
   photoChoiceBtns: Array.from(document.querySelectorAll('[data-photo-choice]')),
   photoLandmarkDesc: document.querySelector('[data-photo-desc="landmark"]'),
@@ -75,8 +99,54 @@ const els = {
   resultTotalScore: document.getElementById('result-total-score'),
   resultMaxScore: document.getElementById('result-max-score'),
   resultRows: document.getElementById('result-rows'),
+  resultRankForm: document.getElementById('result-rank-form'),
+  resultAvatarInput: document.getElementById('result-avatar-input'),
+  resultAvatarBtn: document.getElementById('result-avatar-btn'),
+  resultAvatarPlaceholder: document.getElementById('result-avatar-placeholder'),
+  resultAvatarPreview: document.getElementById('result-avatar-preview'),
+  resultAvatarRemove: document.getElementById('result-avatar-remove'),
+  resultNicknameInput: document.getElementById('result-nickname-input'),
+  resultSubmitBtn: document.getElementById('result-submit-btn'),
+  resultSubmitFeedback: document.getElementById('result-submit-feedback'),
+  resultSubmitNoPhotoBtn: document.getElementById('result-submit-no-photo-btn'),
+  resultLbTitle: document.getElementById('result-lb-title'),
+  resultLbStatus: document.getElementById('result-lb-status'),
+  resultLbTable: document.getElementById('result-lb-table'),
+  resultLbRows: document.getElementById('result-lb-rows'),
+  resultMyRank: document.getElementById('result-my-rank'),
   restartBtn: document.getElementById('restart-btn'),
   switchModeBtn: document.getElementById('switch-mode-btn'),
+  leaderboardModal: document.getElementById('leaderboard-modal'),
+  leaderboardCloseX: document.getElementById('leaderboard-close-x'),
+  leaderboardCloseBtn: document.getElementById('leaderboard-close-btn'),
+  lbProfileAvatarSlot: document.getElementById('lb-profile-avatar-slot'),
+  lbProfileNickname: document.getElementById('lb-profile-nickname'),
+  lbProfileEditBtn: document.getElementById('lb-profile-edit-btn'),
+  lbMapBtns: Array.from(document.querySelectorAll('[data-lb-map]')),
+  lbPhotoBtns: Array.from(document.querySelectorAll('[data-lb-photo]')),
+  lbDiffBtns: Array.from(document.querySelectorAll('[data-lb-diff]')),
+  lbModalBoardTitle: document.getElementById('lb-modal-board-title'),
+  lbModalStatus: document.getElementById('lb-modal-status'),
+  lbModalTable: document.getElementById('lb-modal-table'),
+  lbModalRows: document.getElementById('lb-modal-rows'),
+  profileModal: document.getElementById('profile-modal'),
+  profileForm: document.getElementById('profile-form'),
+  profileAvatarInput: document.getElementById('profile-avatar-input'),
+  profileAvatarBtn: document.getElementById('profile-avatar-btn'),
+  profileAvatarPlaceholder: document.getElementById('profile-avatar-placeholder'),
+  profileAvatarPreview: document.getElementById('profile-avatar-preview'),
+  profileAvatarSelectBtn: document.getElementById('profile-avatar-select-btn'),
+  profileAvatarRemoveBtn: document.getElementById('profile-avatar-remove-btn'),
+  profileNicknameInput: document.getElementById('profile-nickname-input'),
+  profileFeedback: document.getElementById('profile-feedback'),
+  profileSaveNoPhotoBtn: document.getElementById('profile-save-no-photo-btn'),
+  profileSaveBtn: document.getElementById('profile-save-btn'),
+  profileSecondaryBtn: document.getElementById('profile-secondary-btn'),
+  scoreTipModal: document.getElementById('score-tip-modal'),
+  scoreTipText: document.getElementById('score-tip-text'),
+  scoreTipExample: document.getElementById('score-tip-example'),
+  scoreTipDontShow: document.getElementById('score-tip-dont-show'),
+  scoreTipStartBtn: document.getElementById('score-tip-start-btn'),
   photoLightbox: document.getElementById('photo-lightbox'),
   photoLightboxImg: document.getElementById('photo-lightbox-img'),
   photoLightboxClose: document.getElementById('photo-lightbox-close'),
@@ -90,12 +160,34 @@ const game = new ModeGameState(activeConfig);
 const HINT_TOAST_DURATION_MS = 3000;
 let isIntroOpen = false;
 let isLightboxOpen = false;
+let isLeaderboardOpen = false;
+let isProfileOpen = false;
+let isScoreTipOpen = false;
 let isMapReady = false;
 let hasStartedInitialGame = false;
+let hasSkippedProfileInSession = false;
 let pendingStartAfterMapInit = false;
+let scoreTipTargetConfig = null;
+let scoreTipGroupKey = null;
 let hintToastTimer = null;
 let photoReservePool = [];
 let questionLoadSeq = 0;
+
+let resultSubmitted = false;
+let resultSubmittedNickname = null;
+let resultSubmittedScore = null;
+let resultLbFetchSeq = 0;
+let resultPendingAvatar = null; // { blob, type, ext, objectUrl }
+let resultExistingAvatar = null; // localStorage에서 복원된 filename (UUID.webp|jpg)
+let lbModalConfig = { ...activeConfig };
+let lbModalFetchSeq = 0;
+
+let profileModalContext = 'start'; // 'start' | 'intro-edit' | 'leaderboard-edit'
+let profileStartTargetConfig = null;
+let profilePendingAvatar = null; // { blob, type, ext, objectUrl }
+let profileExistingAvatar = null;
+let profileNickTouched = false;
+let profileSaving = false;
 
 function isUsMap(cfg = activeConfig) {
   return cfg.map === MAP_TYPES.US;
@@ -269,7 +361,13 @@ function showHintToast(hintText) {
 }
 
 function syncMapEnabled() {
-  const canInteract = game.canGuess && !isIntroOpen && !isLightboxOpen;
+  const canInteract =
+    game.canGuess &&
+    !isIntroOpen &&
+    !isLightboxOpen &&
+    !isLeaderboardOpen &&
+    !isProfileOpen &&
+    !isScoreTipOpen;
   worldMap.setEnabled(!isUsMap() && canInteract);
   usMap.setEnabled(isUsMap() && canInteract);
 }
@@ -316,7 +414,9 @@ function syncChooserUi() {
     els.introDiffGrid.classList.toggle('chooser-grid-3', !isUs);
   }
   if (els.diffNormalDesc) {
-    els.diffNormalDesc.textContent = isUs ? '주를 맞히면 정답' : '나라를 맞히면 정답';
+    els.diffNormalDesc.textContent = isUs
+      ? '주 맞히기 · 정확한 위치에 가까울수록 고득점'
+      : '나라 맞히기 · 정확한 위치에 가까울수록 고득점';
   }
 
   const currentDiff = getActiveDifficulty(pendingConfig);
@@ -345,6 +445,7 @@ function openIntro({ showRules = true } = {}) {
   pendingConfig = { ...activeConfig };
   setIntroRulesExpanded(showRules);
   syncChooserUi();
+  syncIntroProfileRow();
   isIntroOpen = true;
   els.introModal.hidden = false;
   syncMapEnabled();
@@ -373,26 +474,97 @@ function applyConfigAndStart(nextConfig) {
   }
 }
 
+const SCORE_TIP_DISMISS_PREFIX = 'glowmap.scoreTipDismissed.';
+
+function scoreTipInfoForConfig(cfg) {
+  const diff = getActiveDifficulty(cfg);
+  if (diff === DIFFICULTIES.HARD) return null;
+  if (cfg.map === MAP_TYPES.US) {
+    return {
+      groupKey: 'us-normal',
+      body: '정답 주를 맞혀도 끝이 아니에요! 사진 속 실제 위치에 가까이 찍을수록 정확도 보너스(최대 1,000점)가 더 붙어요. 빨리 맞힐수록 기본 점수도 높아요.',
+      example: '예) 1번째에 정답 + 100km 차이 → 4,000 + 607 = 4,607점',
+    };
+  }
+  if (diff === DIFFICULTIES.EASY) {
+    return {
+      groupKey: 'world-easy',
+      body: '정답 대륙을 맞혀도 끝이 아니에요! 사진 속 실제 위치에 가까이 찍을수록 정확도 보너스(최대 1,000점)가 더 붙어요. 빨리 맞힐수록 기본 점수도 높아요.',
+      example: '예) 1번째에 정답 + 500km 차이 → 4,000 + 717 = 4,717점',
+    };
+  }
+  return {
+    groupKey: 'world-normal',
+    body: '정답 나라를 맞혀도 끝이 아니에요! 사진 속 실제 위치에 가까이 찍을수록 정확도 보너스(최대 1,000점)가 더 붙어요. 빨리 맞힐수록 기본 점수도 높아요.',
+    example: '예) 1번째에 정답 + 200km 차이 → 4,000 + 670 = 4,670점',
+  };
+}
+
+function isScoreTipDismissed(groupKey) {
+  try {
+    return window.localStorage.getItem(`${SCORE_TIP_DISMISS_PREFIX}${groupKey}`) === '1';
+  } catch (_err) {
+    return false;
+  }
+}
+
+function setScoreTipDismissed(groupKey) {
+  try {
+    window.localStorage.setItem(`${SCORE_TIP_DISMISS_PREFIX}${groupKey}`, '1');
+  } catch (_err) {
+    // 저장소 접근 제한 환경에서는 무시합니다.
+  }
+}
+
+function proceedToStartGame(targetConfig) {
+  const tipInfo = scoreTipInfoForConfig(targetConfig);
+  if (tipInfo && els.scoreTipModal && !isScoreTipDismissed(tipInfo.groupKey)) {
+    scoreTipTargetConfig = { ...targetConfig };
+    scoreTipGroupKey = tipInfo.groupKey;
+    if (els.scoreTipText) els.scoreTipText.textContent = tipInfo.body;
+    if (els.scoreTipExample) els.scoreTipExample.textContent = tipInfo.example;
+    if (els.scoreTipDontShow) els.scoreTipDontShow.checked = false;
+    isScoreTipOpen = true;
+    els.scoreTipModal.hidden = false;
+    syncMapEnabled();
+    if (els.scoreTipStartBtn) els.scoreTipStartBtn.focus();
+    return;
+  }
+  applyConfigAndStart(targetConfig);
+}
+
+function confirmScoreTipAndStart() {
+  if (!isScoreTipOpen) return;
+  if (els.scoreTipDontShow?.checked && scoreTipGroupKey) {
+    setScoreTipDismissed(scoreTipGroupKey);
+  }
+  const targetCfg = scoreTipTargetConfig || { ...activeConfig };
+  isScoreTipOpen = false;
+  scoreTipTargetConfig = null;
+  scoreTipGroupKey = null;
+  if (els.scoreTipModal) els.scoreTipModal.hidden = true;
+  applyConfigAndStart(targetCfg);
+}
+
 function closeIntro({ applyPending = true } = {}) {
   if (!isIntroOpen) return;
   isIntroOpen = false;
   els.introModal.hidden = true;
   markIntroSeen();
 
-  if (!hasStartedInitialGame) {
-    if (applyPending) {
-      applyConfigAndStart(pendingConfig);
-    } else {
-      applyConfigAndStart(activeConfig);
-    }
-    return;
-  }
+  const shouldStartFresh =
+    !hasStartedInitialGame ||
+    (applyPending &&
+      (!isSameActiveCombination(pendingConfig, activeConfig) || game.gameOver));
 
-  if (
-    applyPending &&
-    (!isSameActiveCombination(pendingConfig, activeConfig) || game.gameOver)
-  ) {
-    applyConfigAndStart(pendingConfig);
+  if (shouldStartFresh) {
+    const targetConfig = applyPending ? { ...pendingConfig } : { ...activeConfig };
+    const savedNick = loadSavedNickname().trim();
+    if (!savedNick && !hasSkippedProfileInSession && applyPending) {
+      openProfileModal('start', { targetConfig });
+      return;
+    }
+    proceedToStartGame(targetConfig);
     return;
   }
 
@@ -498,7 +670,7 @@ function renderGuessList() {
       dist.textContent = item.hitPerfect
         ? diff === DIFFICULTIES.HARD
           ? `${labelPlace} · ${formatNumber(item.km)} km · 만점!`
-          : `${labelPlace} · 정답!`
+          : `${labelPlace} · 정답! · ${formatNumber(item.baseScore)} + 정확도 ${formatNumber(item.accuracyBonus)}`
         : `${labelPlace} · ${formatNumber(item.km)} km`;
       const spacer = document.createElement('span');
       spacer.className = 'guess-country';
@@ -507,7 +679,7 @@ function renderGuessList() {
     } else if (diff === DIFFICULTIES.EASY) {
       const labelCont = item.continent || '바다';
       dist.textContent = item.hitPerfect
-        ? `${labelCont} · 정답!`
+        ? `${labelCont} · 정답! · ${formatNumber(item.baseScore)} + 정확도 ${formatNumber(item.accuracyBonus)}`
         : `${labelCont} · ${formatNumber(item.km)} km`;
       const spacer = document.createElement('span');
       spacer.className = 'guess-country';
@@ -516,7 +688,7 @@ function renderGuessList() {
     } else if (diff === DIFFICULTIES.NORMAL) {
       const labelCountry = item.countryKo || '바다';
       dist.textContent = item.hitPerfect
-        ? `${labelCountry} · 정답!`
+        ? `${labelCountry} · 정답! · ${formatNumber(item.baseScore)} + 정확도 ${formatNumber(item.accuracyBonus)}`
         : `${labelCountry} · ${formatNumber(item.km)} km`;
       const spacer = document.createElement('span');
       spacer.className = 'guess-country';
@@ -542,27 +714,32 @@ function renderGuessList() {
 }
 
 function showRevealBanner(summary, isLastQuestion) {
-  const { location, bestKm, score, hitPerfect, difficulty } = summary;
+  const {
+    location,
+    bestKm,
+    score,
+    hitPerfect,
+    difficulty,
+    correctGuess,
+    correctTryNumber,
+    baseScore,
+    accuracyBonus,
+  } = summary;
   const us = isUsMap();
+  const isAttemptMode = difficulty !== DIFFICULTIES.HARD;
 
-  if (us) {
-    els.revealTitle.textContent = `${location.name} (${location.stateKo})`;
-    const distText = hitPerfect
-      ? difficulty === DIFFICULTIES.NORMAL
-        ? `정답 주 적중! (${formatNumber(bestKm)} km)`
-        : `300km 이내 만점! 최단 거리 ${formatNumber(bestKm)} km`
-      : `최단 거리 ${formatNumber(bestKm)} km`;
-    els.revealMeta.textContent = `${distText} · 획득 점수 ${formatNumber(score)}점`;
+  els.revealTitle.textContent = us
+    ? `${location.name} (${location.stateKo})`
+    : `${location.name} (${location.country})`;
+
+  if (hitPerfect && isAttemptMode && correctGuess) {
+    const tryNum = correctTryNumber || correctGuess.tryNumber;
+    const exactKm = formatNumber(correctGuess.km);
+    els.revealMeta.textContent = `${tryNum}번째에 정답! 기본 ${formatNumber(baseScore)}점 + 정확도 ${formatNumber(accuracyBonus)}점 (실제 위치까지 ${exactKm} km)`;
+  } else if (hitPerfect) {
+    els.revealMeta.textContent = `300km 이내 만점! 최단 거리 ${formatNumber(bestKm)} km · 획득 점수 ${formatNumber(score)}점`;
   } else {
-    els.revealTitle.textContent = `${location.name} (${location.country})`;
-    const distText = hitPerfect
-      ? difficulty === DIFFICULTIES.EASY
-        ? `정답 대륙(${location.continent}) 적중! (${formatNumber(bestKm)} km)`
-        : difficulty === DIFFICULTIES.NORMAL
-          ? `정답 나라 적중! (${formatNumber(bestKm)} km)`
-          : `300km 이내 만점! 최단 거리 ${formatNumber(bestKm)} km`
-      : `최단 거리 ${formatNumber(bestKm)} km`;
-    els.revealMeta.textContent = `${distText} · 획득 점수 ${formatNumber(score)}점`;
+    els.revealMeta.textContent = `최단 거리 ${formatNumber(bestKm)} km · 획득 점수 ${formatNumber(score)}점`;
   }
 
   if (els.revealSourceLink) {
@@ -580,6 +757,184 @@ function showRevealBanner(summary, isLastQuestion) {
   els.revealBanner.hidden = false;
 }
 
+function clearPendingAvatarBlob() {
+  if (resultPendingAvatar?.objectUrl) {
+    URL.revokeObjectURL(resultPendingAvatar.objectUrl);
+  }
+  resultPendingAvatar = null;
+}
+
+function syncResultAvatarPickerUi() {
+  const nick = els.resultNicknameInput ? els.resultNicknameInput.value : '';
+  const ph = avatarPlaceholderForNickname(nick);
+  if (els.resultAvatarPlaceholder) {
+    els.resultAvatarPlaceholder.textContent = ph.label;
+    els.resultAvatarPlaceholder.style.backgroundColor = ph.bg;
+  }
+
+  const previewUrl = resultPendingAvatar?.objectUrl || avatarPublicUrl(resultExistingAvatar);
+  if (els.resultAvatarPreview) {
+    if (previewUrl) {
+      els.resultAvatarPreview.src = previewUrl;
+      els.resultAvatarPreview.hidden = false;
+    } else {
+      els.resultAvatarPreview.hidden = true;
+      els.resultAvatarPreview.removeAttribute('src');
+    }
+  }
+  if (els.resultAvatarRemove) {
+    els.resultAvatarRemove.hidden = !previewUrl;
+    els.resultAvatarRemove.disabled = resultSubmitted;
+  }
+}
+
+function buildAvatarElement(nickname, avatarFilename) {
+  const wrap = document.createElement('span');
+  wrap.className = 'rank-avatar-wrap';
+
+  const phInfo = avatarPlaceholderForNickname(nickname);
+  const ph = document.createElement('span');
+  ph.className = 'avatar-placeholder';
+  ph.style.backgroundColor = phInfo.bg;
+  ph.textContent = phInfo.label;
+  wrap.appendChild(ph);
+
+  const safeUrl = avatarPublicUrl(avatarFilename);
+  if (safeUrl) {
+    const img = document.createElement('img');
+    img.className = 'rank-avatar-thumb';
+    img.width = 28;
+    img.height = 28;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.src = safeUrl;
+    img.addEventListener('error', () => {
+      img.remove();
+      if (avatarFilename && loadSavedAvatar() === avatarFilename) {
+        clearSavedAvatar();
+      }
+    });
+    wrap.appendChild(img);
+  }
+
+  return wrap;
+}
+
+function renderLeaderboardRows(tbodyEl, rows, highlightNickname = null) {
+  if (!tbodyEl) return false;
+  tbodyEl.textContent = '';
+  let highlighted = false;
+
+  rows.forEach((row, idx) => {
+    const tr = document.createElement('tr');
+    const nick = typeof row.nickname === 'string' ? row.nickname : '';
+    if (highlightNickname && nick === highlightNickname) {
+      tr.classList.add('is-me');
+      highlighted = true;
+    }
+
+    const tdRank = document.createElement('td');
+    tdRank.className = 'col-rank';
+    tdRank.textContent = `${idx + 1}위`;
+
+    const tdNick = document.createElement('td');
+    tdNick.className = 'col-nick';
+    const nickCell = document.createElement('div');
+    nickCell.className = 'rank-nick-cell';
+    nickCell.appendChild(buildAvatarElement(nick, row.avatar));
+    const nickSpan = document.createElement('span');
+    nickSpan.className = 'rank-nick-text';
+    nickSpan.textContent = nick;
+    nickCell.appendChild(nickSpan);
+    tdNick.appendChild(nickCell);
+
+    const tdScore = document.createElement('td');
+    tdScore.className = 'col-lb-score';
+    tdScore.textContent = `${formatNumber(row.score)}점`;
+
+    const tdDate = document.createElement('td');
+    tdDate.className = 'col-date';
+    tdDate.textContent = formatRankDate(row.created_at);
+
+    tr.append(tdRank, tdNick, tdScore, tdDate);
+    tbodyEl.appendChild(tr);
+  });
+
+  return highlighted;
+}
+
+function setResultSubmitFeedback(message, kind = 'error', { showNoPhotoFallback = false } = {}) {
+  if (els.resultSubmitNoPhotoBtn) {
+    els.resultSubmitNoPhotoBtn.hidden = !showNoPhotoFallback;
+  }
+  if (!els.resultSubmitFeedback) return;
+  if (!message) {
+    els.resultSubmitFeedback.hidden = true;
+    els.resultSubmitFeedback.textContent = '';
+    els.resultSubmitFeedback.className = 'rank-feedback';
+    return;
+  }
+  els.resultSubmitFeedback.hidden = false;
+  els.resultSubmitFeedback.textContent = message;
+  els.resultSubmitFeedback.className =
+    kind === 'success' ? 'rank-feedback is-success' : 'rank-feedback is-error';
+}
+
+async function refreshResultLeaderboard({ highlightNickname = null, myScore = null } = {}) {
+  const seq = ++resultLbFetchSeq;
+  const modeKey = modeKeyForConfig(activeConfig);
+  if (els.resultLbTitle) {
+    els.resultLbTitle.textContent = `${formatHeaderComboDesktop(activeConfig)} 랭킹 TOP 10`;
+  }
+  if (els.resultLbStatus) {
+    els.resultLbStatus.hidden = false;
+    els.resultLbStatus.className = 'rank-status';
+    els.resultLbStatus.textContent = '불러오는 중…';
+  }
+  if (els.resultLbTable) els.resultLbTable.hidden = true;
+  if (els.resultMyRank) els.resultMyRank.hidden = true;
+
+  try {
+    const rows = await fetchTop(modeKey, 10);
+    if (seq !== resultLbFetchSeq) return;
+
+    if (rows.length === 0) {
+      if (els.resultLbStatus) {
+        els.resultLbStatus.hidden = false;
+        els.resultLbStatus.className = 'rank-status';
+        els.resultLbStatus.textContent = '아직 기록이 없어요. 첫 번째 주인공이 되어 보세요!';
+      }
+      if (els.resultLbTable) els.resultLbTable.hidden = true;
+    } else {
+      const isInTop = renderLeaderboardRows(els.resultLbRows, rows, highlightNickname);
+      if (els.resultLbStatus) els.resultLbStatus.hidden = true;
+      if (els.resultLbTable) els.resultLbTable.hidden = false;
+
+      if (highlightNickname && !isInTop && Number.isFinite(myScore)) {
+        try {
+          const rank = await fetchRank(modeKey, myScore);
+          if (seq !== resultLbFetchSeq) return;
+          if (els.resultMyRank) {
+            els.resultMyRank.textContent = `내 순위: ${formatNumber(rank)}위 · ${formatNumber(myScore)}점`;
+            els.resultMyRank.hidden = false;
+          }
+        } catch (_rankErr) {
+          // 순위 조회 실패 시 TOP 10 표는 유지합니다.
+        }
+      }
+    }
+  } catch (err) {
+    if (seq !== resultLbFetchSeq) return;
+    if (els.resultLbStatus) {
+      els.resultLbStatus.hidden = false;
+      els.resultLbStatus.className = 'rank-status is-error';
+      els.resultLbStatus.textContent = err?.message || LEADERBOARD_ERRORS.NETWORK;
+    }
+    if (els.resultLbTable) els.resultLbTable.hidden = true;
+  }
+}
+
 function showFinalResults() {
   const us = isUsMap();
   const diff = getActiveDifficulty(activeConfig);
@@ -588,33 +943,358 @@ function showFinalResults() {
   }
   els.resultTotalScore.textContent = formatNumber(game.totalScore);
   els.resultMaxScore.textContent = `/ ${formatNumber(MAX_TOTAL_SCORE)}`;
-  els.resultRows.innerHTML = '';
+  els.resultRows.textContent = '';
 
   for (const item of game.history) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td class="col-num">${item.questionNumber}</td>
-      <td class="col-place">
-        <div class="place-name"></div>
-        <div class="place-country"></div>
-      </td>
-      <td class="col-dist"></td>
-      <td class="col-score">${formatNumber(item.score)}점</td>
-    `;
-    tr.querySelector('.place-name').textContent = item.location.name;
-    tr.querySelector('.place-country').textContent = us
-      ? item.location.stateKo
-      : item.location.country;
-    const showExactWin =
-      item.hitPerfect &&
-      ((us && diff === DIFFICULTIES.NORMAL) || (!us && diff !== DIFFICULTIES.HARD));
-    tr.querySelector('.col-dist').textContent = showExactWin
-      ? '정답!'
-      : `${formatNumber(item.bestKm)} km`;
+
+    const tdNum = document.createElement('td');
+    tdNum.className = 'col-num';
+    tdNum.textContent = String(item.questionNumber);
+
+    const tdPlace = document.createElement('td');
+    tdPlace.className = 'col-place';
+    const nameDiv = document.createElement('div');
+    nameDiv.className = 'place-name';
+    nameDiv.textContent = item.location.name;
+    const countryDiv = document.createElement('div');
+    countryDiv.className = 'place-country';
+    countryDiv.textContent = us ? item.location.stateKo : item.location.country;
+    tdPlace.append(nameDiv, countryDiv);
+
+    const tdDist = document.createElement('td');
+    tdDist.className = 'col-dist';
+    const isAttemptWin = item.hitPerfect && diff !== DIFFICULTIES.HARD;
+    const tryNum = item.correctTryNumber || item.correctGuess?.tryNumber;
+    tdDist.textContent =
+      isAttemptWin && tryNum
+        ? `정답 (${tryNum}번째)`
+        : `${formatNumber(item.bestKm)} km`;
+
+    const tdScore = document.createElement('td');
+    tdScore.className = 'col-score';
+    tdScore.textContent = `${formatNumber(item.score)}점`;
+
+    tr.append(tdNum, tdPlace, tdDist, tdScore);
     els.resultRows.appendChild(tr);
   }
 
+  resultSubmitted = false;
+  resultSubmittedNickname = null;
+  resultSubmittedScore = null;
+  clearPendingAvatarBlob();
+  resultExistingAvatar = loadSavedAvatar();
+  if (els.resultAvatarInput) {
+    els.resultAvatarInput.value = '';
+  }
+  if (els.resultAvatarBtn) {
+    els.resultAvatarBtn.disabled = false;
+  }
+  if (els.resultNicknameInput) {
+    els.resultNicknameInput.disabled = false;
+    els.resultNicknameInput.value = loadSavedNickname();
+  }
+  if (els.resultSubmitBtn) {
+    els.resultSubmitBtn.disabled = false;
+    els.resultSubmitBtn.textContent = '등록';
+  }
+  syncResultAvatarPickerUi();
+  setResultSubmitFeedback('');
+
   els.resultModal.hidden = false;
+  refreshResultLeaderboard();
+}
+
+function syncLeaderboardModalPickers() {
+  const isUs = lbModalConfig.map === MAP_TYPES.US;
+  for (const btn of els.lbMapBtns) {
+    const selected = btn.dataset.lbMap === lbModalConfig.map;
+    btn.classList.toggle('is-selected', selected);
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  }
+  const photo = getActivePhoto(lbModalConfig);
+  for (const btn of els.lbPhotoBtns) {
+    const selected = btn.dataset.lbPhoto === photo;
+    btn.classList.toggle('is-selected', selected);
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  }
+  const diff = getActiveDifficulty(lbModalConfig);
+  for (const btn of els.lbDiffBtns) {
+    const d = btn.dataset.lbDiff;
+    if (d === DIFFICULTIES.EASY) {
+      btn.hidden = isUs;
+    }
+    const selected = d === diff;
+    btn.classList.toggle('is-selected', selected);
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  }
+  if (els.lbModalBoardTitle) {
+    els.lbModalBoardTitle.textContent = `${formatHeaderComboDesktop(lbModalConfig)} 랭킹 TOP 10`;
+  }
+}
+
+async function refreshLeaderboardModal() {
+  const seq = ++lbModalFetchSeq;
+  const modeKey = modeKeyForConfig(lbModalConfig);
+  if (els.lbModalStatus) {
+    els.lbModalStatus.hidden = false;
+    els.lbModalStatus.className = 'rank-status';
+    els.lbModalStatus.textContent = '불러오는 중…';
+  }
+  if (els.lbModalTable) els.lbModalTable.hidden = true;
+
+  try {
+    const rows = await fetchTop(modeKey, 10);
+    if (seq !== lbModalFetchSeq) return;
+    if (rows.length === 0) {
+      if (els.lbModalStatus) {
+        els.lbModalStatus.hidden = false;
+        els.lbModalStatus.className = 'rank-status';
+        els.lbModalStatus.textContent = '아직 기록이 없어요. 첫 번째 주인공이 되어 보세요!';
+      }
+      if (els.lbModalTable) els.lbModalTable.hidden = true;
+    } else {
+      const savedNick = loadSavedNickname().trim() || null;
+      renderLeaderboardRows(els.lbModalRows, rows, savedNick);
+      if (els.lbModalStatus) els.lbModalStatus.hidden = true;
+      if (els.lbModalTable) els.lbModalTable.hidden = false;
+    }
+  } catch (err) {
+    if (seq !== lbModalFetchSeq) return;
+    if (els.lbModalStatus) {
+      els.lbModalStatus.hidden = false;
+      els.lbModalStatus.className = 'rank-status is-error';
+      els.lbModalStatus.textContent = err?.message || LEADERBOARD_ERRORS.NETWORK;
+    }
+    if (els.lbModalTable) els.lbModalTable.hidden = true;
+  }
+}
+
+function syncIntroProfileRow() {
+  if (!els.introProfileRow) return;
+  const savedNick = loadSavedNickname().trim();
+  if (!savedNick) {
+    els.introProfileRow.hidden = true;
+    return;
+  }
+  const savedAvatar = loadSavedAvatar();
+  if (els.introProfileAvatarSlot) {
+    els.introProfileAvatarSlot.textContent = '';
+    els.introProfileAvatarSlot.appendChild(buildAvatarElement(savedNick, savedAvatar));
+  }
+  if (els.introProfileNickname) {
+    els.introProfileNickname.textContent = savedNick;
+  }
+  els.introProfileRow.hidden = false;
+}
+
+function syncLeaderboardProfileBar() {
+  const savedNick = loadSavedNickname().trim();
+  const savedAvatar = loadSavedAvatar();
+  if (els.lbProfileAvatarSlot) {
+    els.lbProfileAvatarSlot.textContent = '';
+    els.lbProfileAvatarSlot.appendChild(buildAvatarElement(savedNick, savedAvatar));
+  }
+  if (els.lbProfileNickname) {
+    els.lbProfileNickname.textContent = savedNick || '미설정';
+  }
+}
+
+function clearProfilePendingAvatarBlob() {
+  if (profilePendingAvatar?.objectUrl) {
+    URL.revokeObjectURL(profilePendingAvatar.objectUrl);
+  }
+  profilePendingAvatar = null;
+}
+
+function setProfileFeedback(message, kind = 'error', { showNoPhotoFallback = false } = {}) {
+  if (els.profileSaveNoPhotoBtn) {
+    els.profileSaveNoPhotoBtn.hidden = !showNoPhotoFallback;
+    els.profileSaveNoPhotoBtn.textContent =
+      profileModalContext === 'start' ? '사진 없이 시작' : '사진 없이 저장';
+  }
+  if (!els.profileFeedback) return;
+  if (!message) {
+    els.profileFeedback.hidden = true;
+    els.profileFeedback.textContent = '';
+    els.profileFeedback.className = 'rank-feedback';
+    return;
+  }
+  els.profileFeedback.hidden = false;
+  els.profileFeedback.textContent = message;
+  els.profileFeedback.className =
+    kind === 'success' ? 'rank-feedback is-success' : 'rank-feedback is-error';
+}
+
+function syncProfileModalUi({ showNickFeedback = profileNickTouched } = {}) {
+  const rawNick = els.profileNicknameInput ? els.profileNicknameInput.value : '';
+  const ph = avatarPlaceholderForNickname(rawNick);
+  if (els.profileAvatarPlaceholder) {
+    els.profileAvatarPlaceholder.textContent = ph.label;
+    els.profileAvatarPlaceholder.style.backgroundColor = ph.bg;
+  }
+
+  const previewUrl =
+    profilePendingAvatar?.objectUrl || avatarPublicUrl(profileExistingAvatar);
+  if (els.profileAvatarPreview) {
+    if (previewUrl) {
+      els.profileAvatarPreview.src = previewUrl;
+      els.profileAvatarPreview.hidden = false;
+    } else {
+      els.profileAvatarPreview.hidden = true;
+      els.profileAvatarPreview.removeAttribute('src');
+    }
+  }
+  if (els.profileAvatarRemoveBtn) {
+    els.profileAvatarRemoveBtn.hidden = !previewUrl;
+    els.profileAvatarRemoveBtn.disabled = profileSaving;
+  }
+
+  const check = validateNickname(rawNick);
+  if (els.profileSaveBtn) {
+    els.profileSaveBtn.disabled = profileSaving || !check.ok;
+    if (!profileSaving) {
+      els.profileSaveBtn.textContent =
+        profileModalContext === 'start' ? '저장하고 시작' : '저장';
+    }
+  }
+  if (els.profileSecondaryBtn) {
+    els.profileSecondaryBtn.disabled = profileSaving;
+    els.profileSecondaryBtn.textContent =
+      profileModalContext === 'start' ? '나중에 하기' : '취소';
+  }
+  if (els.profileAvatarBtn) els.profileAvatarBtn.disabled = profileSaving;
+  if (els.profileAvatarSelectBtn) els.profileAvatarSelectBtn.disabled = profileSaving;
+  if (els.profileNicknameInput) els.profileNicknameInput.disabled = profileSaving;
+
+  if (showNickFeedback && !profileSaving) {
+    if (!check.ok) {
+      setProfileFeedback(check.error, 'error');
+    } else {
+      setProfileFeedback('');
+    }
+  }
+}
+
+function openProfileModal(context, { targetConfig = null } = {}) {
+  profileModalContext = context;
+  profileStartTargetConfig = targetConfig ? { ...targetConfig } : null;
+  profileSaving = false;
+  profileNickTouched = false;
+  clearProfilePendingAvatarBlob();
+  profileExistingAvatar = loadSavedAvatar();
+
+  if (els.profileAvatarInput) els.profileAvatarInput.value = '';
+  if (els.profileNicknameInput) {
+    els.profileNicknameInput.value = loadSavedNickname();
+  }
+
+  if (context === 'intro-edit' && els.introModal) {
+    isIntroOpen = false;
+    els.introModal.hidden = true;
+  } else if (context === 'leaderboard-edit' && els.leaderboardModal) {
+    isLeaderboardOpen = false;
+    els.leaderboardModal.hidden = true;
+  }
+
+  setProfileFeedback('');
+  isProfileOpen = true;
+  if (els.profileModal) els.profileModal.hidden = false;
+  syncProfileModalUi({ showNickFeedback: false });
+  syncMapEnabled();
+  if (els.profileNicknameInput) els.profileNicknameInput.focus();
+}
+
+function closeProfileModal({ returnToCaller = true } = {}) {
+  if (!isProfileOpen) return;
+  isProfileOpen = false;
+  profileSaving = false;
+  clearProfilePendingAvatarBlob();
+  if (els.profileModal) els.profileModal.hidden = true;
+
+  if (returnToCaller) {
+    if (profileModalContext === 'intro-edit') {
+      openIntro({ showRules: els.introRulesToggle?.getAttribute('aria-expanded') === 'true' });
+      return;
+    }
+    if (profileModalContext === 'leaderboard-edit') {
+      openLeaderboardModal();
+      return;
+    }
+  }
+  syncMapEnabled();
+}
+
+async function handleProfileSave({ skipPhoto = false } = {}) {
+  if (profileSaving) return;
+  const rawNick = els.profileNicknameInput ? els.profileNicknameInput.value : '';
+  profileNickTouched = true;
+  const check = validateNickname(rawNick);
+  if (!check.ok) {
+    syncProfileModalUi({ showNickFeedback: true });
+    if (els.profileNicknameInput) els.profileNicknameInput.focus();
+    return;
+  }
+
+  profileSaving = true;
+  setProfileFeedback('');
+  if (els.profileSaveBtn) {
+    els.profileSaveBtn.disabled = true;
+    els.profileSaveBtn.textContent = '저장 중…';
+  }
+  syncProfileModalUi({ showNickFeedback: false });
+
+  try {
+    const prepared = skipPhoto
+      ? { nickname: check.value, avatar: null }
+      : await prepareProfileForSave({
+          nickname: check.value,
+          pendingAvatar: profilePendingAvatar
+            ? { blob: profilePendingAvatar.blob, type: profilePendingAvatar.type }
+            : null,
+          existingAvatar: profileExistingAvatar,
+        });
+
+    saveNickname(prepared.nickname);
+    if (prepared.avatar) {
+      saveAvatar(prepared.avatar);
+    } else {
+      clearSavedAvatar();
+    }
+    syncIntroProfileRow();
+    syncLeaderboardProfileBar();
+
+    const ctx = profileModalContext;
+    const targetCfg = profileStartTargetConfig || { ...activeConfig };
+    closeProfileModal({ returnToCaller: ctx !== 'start' });
+    if (ctx === 'start') {
+      proceedToStartGame(targetCfg);
+    }
+  } catch (err) {
+    profileSaving = false;
+    syncProfileModalUi({ showNickFeedback: false });
+    const isUploadFail = err?.code === 'avatar_upload';
+    setProfileFeedback(err?.message || LEADERBOARD_ERRORS.NETWORK, 'error', {
+      showNoPhotoFallback: isUploadFail,
+    });
+  }
+}
+
+function openLeaderboardModal() {
+  lbModalConfig = { ...activeConfig };
+  syncLeaderboardProfileBar();
+  syncLeaderboardModalPickers();
+  isLeaderboardOpen = true;
+  if (els.leaderboardModal) els.leaderboardModal.hidden = false;
+  syncMapEnabled();
+  refreshLeaderboardModal();
+}
+
+function closeLeaderboardModal() {
+  if (!isLeaderboardOpen) return;
+  isLeaderboardOpen = false;
+  if (els.leaderboardModal) els.leaderboardModal.hidden = true;
+  syncMapEnabled();
 }
 
 function handleMapGuess(payload) {
@@ -837,6 +1517,337 @@ els.helpBtn.addEventListener('click', () => {
   openIntro({ showRules: true });
 });
 
+if (els.leaderboardBtn) {
+  els.leaderboardBtn.addEventListener('click', () => {
+    openLeaderboardModal();
+  });
+}
+
+if (els.leaderboardCloseX) {
+  els.leaderboardCloseX.addEventListener('click', () => {
+    closeLeaderboardModal();
+  });
+}
+
+if (els.leaderboardCloseBtn) {
+  els.leaderboardCloseBtn.addEventListener('click', () => {
+    closeLeaderboardModal();
+  });
+}
+
+if (els.leaderboardModal) {
+  els.leaderboardModal.addEventListener('click', (e) => {
+    if (e.target === els.leaderboardModal) {
+      closeLeaderboardModal();
+    }
+  });
+}
+
+for (const btn of els.lbMapBtns) {
+  btn.addEventListener('click', () => {
+    const mapChoice = btn.dataset.lbMap;
+    if (!mapChoice) return;
+    lbModalConfig.map = mapChoice;
+    syncLeaderboardModalPickers();
+    refreshLeaderboardModal();
+  });
+}
+
+for (const btn of els.lbPhotoBtns) {
+  btn.addEventListener('click', () => {
+    const photoChoice = btn.dataset.lbPhoto;
+    if (!photoChoice) return;
+    if (lbModalConfig.map === MAP_TYPES.US) {
+      lbModalConfig.usPhoto = photoChoice;
+    } else {
+      lbModalConfig.worldPhoto = photoChoice;
+    }
+    syncLeaderboardModalPickers();
+    refreshLeaderboardModal();
+  });
+}
+
+for (const btn of els.lbDiffBtns) {
+  btn.addEventListener('click', () => {
+    const diffChoice = btn.dataset.lbDiff;
+    if (!diffChoice) return;
+    if (lbModalConfig.map === MAP_TYPES.US) {
+      if (diffChoice === DIFFICULTIES.EASY) return;
+      lbModalConfig.usDifficulty = diffChoice;
+    } else {
+      lbModalConfig.worldDifficulty = diffChoice;
+    }
+    syncLeaderboardModalPickers();
+    refreshLeaderboardModal();
+  });
+}
+
+async function performResultRankSubmit({ skipPhoto = false } = {}) {
+  if (resultSubmitted) return;
+
+  const rawName = els.resultNicknameInput ? els.resultNicknameInput.value : '';
+  const check = validateNickname(rawName);
+  if (!check.ok) {
+    setResultSubmitFeedback(check.error, 'error');
+    if (els.resultNicknameInput) els.resultNicknameInput.focus();
+    return;
+  }
+
+  const modeKey = modeKeyForConfig(activeConfig);
+  const score = Math.round(game.totalScore);
+
+  setResultSubmitFeedback('');
+  if (els.resultNicknameInput) els.resultNicknameInput.disabled = true;
+  if (els.resultAvatarBtn) els.resultAvatarBtn.disabled = true;
+  if (els.resultAvatarRemove) els.resultAvatarRemove.disabled = true;
+  if (els.resultSubmitBtn) {
+    els.resultSubmitBtn.disabled = true;
+    els.resultSubmitBtn.textContent = '등록 중…';
+  }
+
+  try {
+    const submitted = skipPhoto
+      ? await submitScore({
+          nickname: check.value,
+          mode: modeKey,
+          score,
+          avatar: null,
+        })
+      : await submitScoreWithAvatar({
+          nickname: check.value,
+          mode: modeKey,
+          score,
+          pendingAvatar: resultPendingAvatar
+            ? { blob: resultPendingAvatar.blob, type: resultPendingAvatar.type }
+            : null,
+          existingAvatar: resultExistingAvatar,
+        });
+
+    resultSubmitted = true;
+    resultSubmittedNickname = check.value;
+    resultSubmittedScore = score;
+    saveNickname(check.value);
+
+    if (submitted.avatar) {
+      saveAvatar(submitted.avatar);
+      resultExistingAvatar = submitted.avatar;
+      clearPendingAvatarBlob();
+    } else if (skipPhoto || (!resultPendingAvatar && !resultExistingAvatar)) {
+      clearPendingAvatarBlob();
+      resultExistingAvatar = null;
+      clearSavedAvatar();
+    }
+
+    if (els.resultNicknameInput) {
+      els.resultNicknameInput.value = check.value;
+      els.resultNicknameInput.disabled = true;
+    }
+    if (els.resultAvatarBtn) els.resultAvatarBtn.disabled = true;
+    if (els.resultAvatarRemove) els.resultAvatarRemove.disabled = true;
+    if (els.resultSubmitBtn) {
+      els.resultSubmitBtn.disabled = true;
+      els.resultSubmitBtn.textContent = '등록 완료!';
+    }
+    syncResultAvatarPickerUi();
+    setResultSubmitFeedback('등록 완료!', 'success');
+    await refreshResultLeaderboard({
+      highlightNickname: resultSubmittedNickname,
+      myScore: resultSubmittedScore,
+    });
+  } catch (err) {
+    if (els.resultNicknameInput) els.resultNicknameInput.disabled = false;
+    if (els.resultAvatarBtn) els.resultAvatarBtn.disabled = false;
+    if (els.resultAvatarRemove) els.resultAvatarRemove.disabled = false;
+    if (els.resultSubmitBtn) {
+      els.resultSubmitBtn.disabled = false;
+      els.resultSubmitBtn.textContent = '등록';
+    }
+    const isUploadFail = err?.code === 'avatar_upload';
+    setResultSubmitFeedback(err?.message || LEADERBOARD_ERRORS.NETWORK, 'error', {
+      showNoPhotoFallback: isUploadFail,
+    });
+  }
+}
+
+if (els.resultAvatarBtn && els.resultAvatarInput) {
+  els.resultAvatarBtn.addEventListener('click', () => {
+    if (resultSubmitted) return;
+    els.resultAvatarInput.click();
+  });
+}
+
+if (els.resultAvatarInput) {
+  els.resultAvatarInput.addEventListener('change', async () => {
+    const file = els.resultAvatarInput.files?.[0];
+    if (!file) return;
+    try {
+      const processed = await processAvatarFile(file);
+      clearPendingAvatarBlob();
+      const objectUrl = URL.createObjectURL(processed.blob);
+      resultPendingAvatar = { ...processed, objectUrl };
+      setResultSubmitFeedback('');
+      syncResultAvatarPickerUi();
+    } catch (err) {
+      setResultSubmitFeedback(err?.message || '이미지를 처리할 수 없어요.', 'error');
+    } finally {
+      els.resultAvatarInput.value = '';
+    }
+  });
+}
+
+if (els.resultAvatarRemove) {
+  els.resultAvatarRemove.addEventListener('click', () => {
+    if (resultSubmitted) return;
+    clearPendingAvatarBlob();
+    resultExistingAvatar = null;
+    clearSavedAvatar();
+    setResultSubmitFeedback('');
+    syncResultAvatarPickerUi();
+  });
+}
+
+if (els.resultAvatarPreview) {
+  els.resultAvatarPreview.addEventListener('error', () => {
+    if (!resultPendingAvatar && resultExistingAvatar) {
+      resultExistingAvatar = null;
+      clearSavedAvatar();
+      syncResultAvatarPickerUi();
+    }
+  });
+}
+
+if (els.resultNicknameInput) {
+  els.resultNicknameInput.addEventListener('input', () => {
+    syncResultAvatarPickerUi();
+  });
+}
+
+if (els.resultSubmitNoPhotoBtn) {
+  els.resultSubmitNoPhotoBtn.addEventListener('click', () => {
+    performResultRankSubmit({ skipPhoto: true });
+  });
+}
+
+if (els.resultRankForm) {
+  els.resultRankForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    performResultRankSubmit({ skipPhoto: false });
+  });
+}
+
+if (els.introProfileEditBtn) {
+  els.introProfileEditBtn.addEventListener('click', () => {
+    openProfileModal('intro-edit');
+  });
+}
+
+if (els.lbProfileEditBtn) {
+  els.lbProfileEditBtn.addEventListener('click', () => {
+    openProfileModal('leaderboard-edit');
+  });
+}
+
+if (els.profileAvatarBtn && els.profileAvatarInput) {
+  els.profileAvatarBtn.addEventListener('click', () => {
+    if (profileSaving) return;
+    els.profileAvatarInput.click();
+  });
+}
+
+if (els.profileAvatarSelectBtn && els.profileAvatarInput) {
+  els.profileAvatarSelectBtn.addEventListener('click', () => {
+    if (profileSaving) return;
+    els.profileAvatarInput.click();
+  });
+}
+
+if (els.profileAvatarInput) {
+  els.profileAvatarInput.addEventListener('change', async () => {
+    const file = els.profileAvatarInput.files?.[0];
+    if (!file) return;
+    try {
+      const processed = await processAvatarFile(file);
+      clearProfilePendingAvatarBlob();
+      const objectUrl = URL.createObjectURL(processed.blob);
+      profilePendingAvatar = { ...processed, objectUrl };
+      setProfileFeedback('');
+      syncProfileModalUi({ showNickFeedback: profileNickTouched });
+    } catch (err) {
+      setProfileFeedback(err?.message || '이미지를 처리할 수 없어요.', 'error');
+    } finally {
+      els.profileAvatarInput.value = '';
+    }
+  });
+}
+
+if (els.profileAvatarRemoveBtn) {
+  els.profileAvatarRemoveBtn.addEventListener('click', () => {
+    if (profileSaving) return;
+    clearProfilePendingAvatarBlob();
+    profileExistingAvatar = null;
+    setProfileFeedback('');
+    syncProfileModalUi({ showNickFeedback: profileNickTouched });
+  });
+}
+
+if (els.profileAvatarPreview) {
+  els.profileAvatarPreview.addEventListener('error', () => {
+    if (!profilePendingAvatar && profileExistingAvatar) {
+      profileExistingAvatar = null;
+      clearSavedAvatar();
+      syncProfileModalUi({ showNickFeedback: profileNickTouched });
+    }
+  });
+}
+
+if (els.profileNicknameInput) {
+  els.profileNicknameInput.addEventListener('input', () => {
+    profileNickTouched = true;
+    syncProfileModalUi({ showNickFeedback: true });
+  });
+}
+
+if (els.profileSaveNoPhotoBtn) {
+  els.profileSaveNoPhotoBtn.addEventListener('click', () => {
+    handleProfileSave({ skipPhoto: true });
+  });
+}
+
+if (els.profileForm) {
+  els.profileForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleProfileSave({ skipPhoto: false });
+  });
+}
+
+if (els.profileSecondaryBtn) {
+  els.profileSecondaryBtn.addEventListener('click', () => {
+    if (profileSaving) return;
+    if (profileModalContext === 'start') {
+      hasSkippedProfileInSession = true;
+      const targetCfg = profileStartTargetConfig || { ...activeConfig };
+      closeProfileModal({ returnToCaller: false });
+      proceedToStartGame(targetCfg);
+      return;
+    }
+    closeProfileModal({ returnToCaller: true });
+  });
+}
+
+if (els.scoreTipStartBtn) {
+  els.scoreTipStartBtn.addEventListener('click', () => {
+    confirmScoreTipAndStart();
+  });
+}
+
+if (els.profileModal) {
+  els.profileModal.addEventListener('click', (e) => {
+    if (e.target === els.profileModal && !profileSaving && profileModalContext !== 'start') {
+      closeProfileModal({ returnToCaller: true });
+    }
+  });
+}
+
 els.introStartBtn.addEventListener('click', () => {
   closeIntro({ applyPending: true });
 });
@@ -848,8 +1859,23 @@ els.introModal.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && isIntroOpen) {
-    closeIntro({ applyPending: !isGameInProgress() });
+  if (e.key === 'Escape') {
+    if (isScoreTipOpen) {
+      confirmScoreTipAndStart();
+    } else if (isProfileOpen && !profileSaving) {
+      if (profileModalContext === 'start') {
+        hasSkippedProfileInSession = true;
+        const targetCfg = profileStartTargetConfig || { ...activeConfig };
+        closeProfileModal({ returnToCaller: false });
+        proceedToStartGame(targetCfg);
+      } else {
+        closeProfileModal({ returnToCaller: true });
+      }
+    } else if (isLeaderboardOpen) {
+      closeLeaderboardModal();
+    } else if (isIntroOpen) {
+      closeIntro({ applyPending: !isGameInProgress() });
+    }
   }
 });
 
