@@ -131,7 +131,21 @@ body {
 }
 
 .leaderboard-btn {
-  font-size: 0.82rem;
+  width: auto;
+  height: 32px;
+  padding: 0 13px;
+  gap: 5px;
+  border-radius: 999px;
+  border-color: #f5c46b;
+  background: #fff8e6;
+  color: #8a5a00;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.leaderboard-btn-label {
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 .help-btn:hover {
@@ -2181,7 +2195,11 @@ body {
   }
 
   .leaderboard-btn {
-    font-size: 0.74rem;
+    width: auto;
+    height: 28px;
+    padding: 0 9px;
+    gap: 3px;
+    font-size: 0.78rem;
   }
 
   .hud {
