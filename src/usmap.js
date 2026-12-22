@@ -303,6 +303,8 @@ export class UsMap {
     this.zoomBehavior = d3
       .zoom()
       .scaleExtent([1, 10])
+      // 기본값 0이면 1px만 움직여도 d3가 클릭을 막습니다. taps.js의 MOUSE_SLOP_PX와 같은 값.
+      .clickDistance(6)
       .on('zoom', (event) => {
         this.currentTransform = event.transform;
         this.rootG.attr('transform', event.transform);

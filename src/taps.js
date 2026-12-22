@@ -8,7 +8,7 @@
  */
 
 const TOUCH_SLOP_PX = 14;
-const MOUSE_SLOP_PX = 4;
+const MOUSE_SLOP_PX = 6;
 /** pointerup 뒤 이 시간 안에 click이 오지 않으면 직접 탭으로 처리 */
 const CLICK_WAIT_MS = 120;
 const LONG_PRESS_MS = 800;
