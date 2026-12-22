@@ -939,6 +939,17 @@ body {
   font-weight: 900;
 }
 
+@keyframes hint-toast-in-mobile {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
 @keyframes hint-toast-in {
   from {
     opacity: 0;
@@ -2451,8 +2462,12 @@ body {
   }
 
   .hint-toast {
-    padding: 14px 30px 14px 18px;
-    border-radius: 14px;
+    /* 지도 가운데를 가려 탭을 막지 않도록 지도 위쪽에 작게 표시 */
+    top: 32px;
+    transform: translateX(-50%);
+    animation-name: hint-toast-in-mobile;
+    padding: 8px 34px 8px 16px;
+    border-radius: 12px;
     max-width: calc(100% - 24px);
   }
 

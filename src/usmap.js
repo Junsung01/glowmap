@@ -1,3 +1,4 @@
+import { bindMapTap } from './taps.js';
 import { contrastTextColor, haversineKm, pickScaleBar, kmToDegrees } from './geo.js';
 import { createTrackpadWheelHandler } from './wheel.js';
 import { US_STATE_KO, US_STATE_REGION, US_REGIONS } from './usgame.js';
@@ -126,9 +127,6 @@ export class UsMap {
     this.stateColors = new Map(); // stateName -> { color, km, score }
     this.revealed = null; // { answer: { lat, lng }, bestGuess: { lat, lng } | null, answerState?: string }
 
-    this.pointerDownPos = null;
-    this.activePointerIds = new Set();
-    this.wasMultiTouch = false;
     this.resizeObserver = null;
   }
 
@@ -325,46 +323,8 @@ export class UsMap {
     const d3 = window.d3;
     const svgNode = this.svg.node();
 
-    svgNode.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      this.activePointerIds.add(e.pointerId);
-      if (this.activePointerIds.size > 1) {
-        this.wasMultiTouch = true;
-        this.pointerDownPos = null;
-        return;
-      }
-      this.wasMultiTouch = false;
-      this.pointerDownPos = {
-        x: e.clientX,
-        y: e.clientY,
-        pointerType: e.pointerType || 'mouse',
-      };
-    });
-
-    const releasePointer = (e) => {
-      this.activePointerIds.delete(e.pointerId);
-    };
-    svgNode.addEventListener('pointerup', releasePointer);
-    svgNode.addEventListener('pointercancel', releasePointer);
-
-    svgNode.addEventListener('click', (e) => {
+    bindMapTap(svgNode, (e) => {
       if (!this.enabled || !this.projection) return;
-
-      if (this.wasMultiTouch) {
-        this.wasMultiTouch = false;
-        this.pointerDownPos = null;
-        return;
-      }
-
-      if (this.pointerDownPos) {
-        const moved = Math.hypot(
-          e.clientX - this.pointerDownPos.x,
-          e.clientY - this.pointerDownPos.y
-        );
-        const threshold = this.pointerDownPos.pointerType === 'touch' ? 8 : 4;
-        this.pointerDownPos = null;
-        if (moved > threshold) return;
-      }
 
       const [sx, sy] = d3.pointer(e, svgNode);
       const [px, py] = this.currentTransform.invert([sx, sy]);
